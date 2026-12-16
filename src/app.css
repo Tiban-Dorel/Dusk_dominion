@@ -1,0 +1,30 @@
+:root {
+  --night: #0d1226;
+  --sun: #ffc48a;
+  --foam: #f7e6d3;
+  --panel: #141c3ae6;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body {
+  background: radial-gradient(120% 100% at 12% 0%, #6b3f5c 0%, #33284f 38%, var(--night) 80%) var(--night);
+  font-family: 'IM Fell English', Georgia, serif;
+}
+
+#app {
+  position: relative;
+}
+
+/* IM Fell's old-style 1 and 0 read as letters, so numbers use a plainer serif. */
+.num {
+  font-family: 'Times New Roman', 'Noto Serif', serif;
+  font-variant-numeric: lining-nums;
+}

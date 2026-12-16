@@ -1,0 +1,116 @@
+<script lang="ts">
+  import { FACTIONS } from '../engine/factions';
+  import { victoryPoints, type Game, type PlayerId } from '../engine/game';
+  import { roseWindow } from '../render/rose';
+
+  interface Props {
+    game: Game;
+    me: PlayerId;
+    onplayagain: () => void;
+  }
+  let { game, me, onplayagain }: Props = $props();
+
+  const player = $derived(game.players[me]!);
+  const rival = $derived(FACTIONS[game.players.find((p) => p.id !== me)!.faction].name);
+  const won = $derived(game.result?.winner === me);
+  const points = $derived(victoryPoints(player));
+  const story = $derived(
+    won
+      ? `${rival} lies at the bottom of the sea, and the dusk is yours.`
+      : game.result?.winner === null
+        ? `Your last ship is lost, but it took ${rival} down with it.`
+        : `Your last ship is lost. ${rival} will collect what is left.`,
+  );
+
+  const focus = (button: HTMLButtonElement) => button.focus();
+</script>
+
+<main class:won>
+  <svg viewBox="-110 -110 220 220" aria-hidden="true">{@html roseWindow(player.faction, won ? 'dawn' : 'night')}</svg>
+  <div>
+    <h1>{won ? 'Victory' : 'Defeat'}</h1>
+    <p>{story}</p>
+    <p class="tally">
+      Round <span class="num">{game.round}</span>, <span class="num">{points}</span>
+      victory {points === 1 ? 'point' : 'points'}
+    </p>
+    <button use:focus onclick={onplayagain}>Play again</button>
+  </div>
+</main>
+
+<style>
+  main {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 22px;
+    padding: 20px;
+    overflow: auto;
+    background: radial-gradient(90% 70% at 50% 30%, #262c5c 0%, #141738 55%, var(--night) 100%);
+    color: var(--foam);
+    text-align: center;
+    animation: rise 0.7s ease-out;
+  }
+  main.won {
+    background: radial-gradient(90% 70% at 50% 30%, #a8566b 0%, #4b2f5c 50%, var(--night) 100%);
+  }
+  svg {
+    flex: none;
+    width: min(420px, 82vw, 52vh);
+    filter: drop-shadow(0 12px 28px #0008);
+  }
+  h1 {
+    margin: 0;
+    font-size: clamp(2.8rem, 9vmin, 4.2rem);
+    font-weight: 400;
+    line-height: 1;
+  }
+  .won h1 {
+    color: #ffdca0;
+  }
+  p {
+    max-width: 24em;
+    margin: 14px auto 0;
+    font-size: 1.25rem;
+    line-height: 1.4;
+    text-wrap: balance;
+  }
+  .tally {
+    color: var(--sun);
+  }
+  button {
+    margin-top: 24px;
+    padding: 13px 34px;
+    border: 0;
+    border-radius: 14px;
+    background: var(--sun);
+    color: #3a1f3a;
+    font: inherit;
+    font-size: 1.35rem;
+    cursor: pointer;
+  }
+  button:hover {
+    background: #ffd9ae;
+  }
+  button:focus-visible {
+    outline: 2px solid var(--foam);
+    outline-offset: 3px;
+  }
+  @media (max-height: 500px) {
+    main {
+      flex-direction: row;
+      gap: 36px;
+    }
+    svg {
+      width: min(44vw, 86vh);
+    }
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+    }
+  }
+</style>

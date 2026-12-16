@@ -1,0 +1,26 @@
+:root { color-scheme: dark; --night: #0d1226; --sun: #ffc48a; --foam: #f7e6d3; }
+* { box-sizing: border-box; min-width: 0; }
+body {
+  margin: 0;
+  background: radial-gradient(120% 900px at 12% 0%, #6b3f5c 0%, #33284f 42%, var(--night) 90%) no-repeat var(--night);
+  color: var(--foam);
+  font: 17px/1.4 'IM Fell English', Georgia, serif;
+}
+main { max-width: 1320px; margin: 0 auto; padding: 24px 20px 56px; }
+header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+h1, h2 { margin: 0; font-weight: 400; line-height: 1.05; }
+h1 { font-size: clamp(32px, 4vw, 46px); }
+h2 { font-size: 32px; }
+#tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 22px 18px; }
+#tiles button { display: flex; flex-direction: column; align-items: center; padding: 10px 10px 14px; border: 0; border-radius: 14px; background: none; color: inherit; font: inherit; text-align: center; cursor: pointer; }
+#tiles button:hover { background: #ffffff0d; }
+#tiles [aria-pressed='true'] { background: #ffc48a24; }
+#tiles svg { display: block; width: 100%; }
+#tiles b { display: block; margin-top: 8px; font-size: 23px; font-weight: 400; color: var(--sun); }
+#tiles span { display: block; max-width: 34ch; margin: 2px auto 0; }
+#reroll { min-height: 44px; padding: 8px 22px; border: 1px solid #ffc48a88; border-radius: 22px; background: #141c3a; color: var(--foam); font: inherit; cursor: pointer; }
+#reroll:hover { border-color: var(--sun); color: var(--sun); }
+button:focus-visible { outline: 2px solid var(--sun); outline-offset: 2px; }
+#board { margin-top: 40px; text-align: center; }
+#map { display: block; width: min(100%, 900px); height: auto; margin: 16px auto 0; }
+@media (max-width: 600px) { #tiles { grid-template-columns: 1fr 1fr; gap: 12px 6px; } #tiles button { padding: 6px 4px 10px; } #tiles b { font-size: 20px; } #tiles span { font-size: 15px; } }

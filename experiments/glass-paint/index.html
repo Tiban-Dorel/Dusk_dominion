@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Glass or paint</title>
+    <meta name="claude:search" content="Side-by-side comparison of two art styles for a pirate game's hexagon map tiles: stained glass and painted brush strokes. Each pair shows the same subject, such as an atoll, a stormy sea, a skull island, a port, a rock plateau, shallows and two sailing ships, followed by a small map in each style." />
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true"><defs id="defs"></defs></svg>
+    <main>
+      <header>
+        <h1>Glass or paint</h1>
+        <button id="reroll">Redraw everything</button>
+      </header>
+      <p class="lede">Each subject in both styles: stained glass on the left, painted swirl on the right.</p>
+      <div id="pairs"></div>
+      <h2>On the map</h2>
+      <div id="maps">
+        <figure><svg id="map-glass" role="img" aria-label="Map of nineteen hexes in stained glass"></svg><figcaption>Stained glass</figcaption></figure>
+        <figure><svg id="map-paint" role="img" aria-label="Map of nineteen hexes in painted swirl"></svg><figcaption>Painted swirl</figcaption></figure>
+      </div>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

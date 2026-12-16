@@ -1,0 +1,6 @@
+#ports { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 20px; max-width: 900px; margin: 0 auto 20px; }
+figure { margin: 0; }
+figcaption { text-align: center; font-size: 22px; color: var(--sun); margin-top: 6px; }
+#board { width: min(100%, 760px); margin: 0 auto; }
+#cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 16px; }
+#cards svg { filter: drop-shadow(0 3px 8px #0d1226b0); }

@@ -1,0 +1,150 @@
+<script lang="ts">
+  import type { FactionId } from '../engine/factions';
+  import type { Ship } from '../engine/game';
+  import type { Hex } from '../engine/hex';
+  import { drawPort, drawShip } from '../render/ship';
+  import { bearing } from './bearing';
+
+  interface Props {
+    faction: FactionId;
+    /** The ships that can reach `to`. */
+    ships: readonly Ship[];
+    to: Hex;
+    /** What to call the tile a ship is on. */
+    placeName: (hex: Hex) => string;
+    /** How many may go. */
+    max: number;
+    /** Also offer to build a ship, when the tile is the player's port. */
+    canBuild: boolean;
+    onsail: (shipIds: number[]) => void;
+    onbuild: () => void;
+  }
+  let { faction, ships, to, placeName, max, canBuild, onsail, onbuild }: Props = $props();
+
+  const limit = $derived(Math.min(max, ships.length));
+  let chosen = $state<number[]>([]);
+
+  function toggle(id: number) {
+    if (chosen.includes(id)) chosen = chosen.filter((c) => c !== id);
+    else if (limit === 1) chosen = [id];
+    else if (chosen.length < limit) chosen = [...chosen, id];
+  }
+</script>
+
+<h2>{canBuild ? 'Your port' : 'Which ships sail?'}</h2>
+
+{#if canBuild}
+  <button class="row" onclick={onbuild}>
+    <svg viewBox="-50 -42 100 84" aria-hidden="true">{@html drawPort(faction)}</svg>
+    <span>Build a new ship</span>
+  </button>
+  <p>Or bring ships home:</p>
+{:else}
+  <p>{limit === 1 ? 'Choose one ship.' : `Choose up to ${limit} ships.`}</p>
+{/if}
+
+<ul>
+  {#each ships as ship (ship.id)}
+    {@const on = chosen.includes(ship.id)}
+    <li>
+      <button class="row" class:on aria-pressed={on} disabled={!on && limit > 1 && chosen.length >= limit} onclick={() => toggle(ship.id)}>
+        <svg viewBox="-50 -42 100 84" aria-hidden="true">{@html drawShip(faction)}</svg>
+        <span>{placeName(ship.hex)}<small>to the {bearing(to, ship.hex)}</small></span>
+        <svg class="mark" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="10" />
+          {#if on}<path d="m7 12.5 3.5 3.5L17 8.5" />{/if}
+        </svg>
+      </button>
+    </li>
+  {/each}
+</ul>
+
+<button class="go" disabled={chosen.length === 0} onclick={() => onsail(chosen)}>Set sail</button>
+
+<style>
+  h2 {
+    margin: 0;
+    padding-right: 34px;
+    font-size: 1.7rem;
+    font-weight: 400;
+  }
+  p {
+    margin: 8px 0 12px;
+    font-size: 1.1rem;
+  }
+  h2 + .row {
+    margin-top: 14px;
+  }
+  ul {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  button {
+    border: 1px solid #ffc48a33;
+    border-radius: 12px;
+    background: #26305c;
+    color: inherit;
+    font: inherit;
+    font-size: 1.15rem;
+    cursor: pointer;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    padding: 6px 14px 6px 8px;
+    text-align: left;
+  }
+  .row svg {
+    flex: none;
+    width: 68px;
+  }
+  .row span {
+    flex: 1;
+  }
+  small {
+    display: block;
+    font-size: 1rem;
+    opacity: 0.8;
+  }
+  button:hover:enabled,
+  .row.on {
+    border-color: var(--sun);
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  button:focus-visible {
+    outline: 2px solid var(--sun);
+    outline-offset: 2px;
+  }
+  .row .mark {
+    width: 26px;
+    fill: none;
+    stroke: #f7e6d380;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .on .mark {
+    stroke: #3a1f3a;
+    stroke-width: 2.4;
+  }
+  .on .mark circle {
+    fill: var(--sun);
+    stroke: var(--sun);
+  }
+  .go {
+    width: 100%;
+    margin-top: 16px;
+    padding: 12px;
+    background: var(--sun);
+    color: #3a1f3a;
+    font-size: 1.25rem;
+  }
+</style>
