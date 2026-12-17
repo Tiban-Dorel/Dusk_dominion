@@ -51,6 +51,12 @@
     if (pullFrom?.id !== e.pointerId) return;
     pull = Math.max(0, e.clientY - pullFrom.y);
   }
+  /**
+   * Whether the press that ends in a click began on the backdrop. A tap on the map can open a dialog on its
+   * pointerup; the click that follows then lands on the new backdrop and must not close it again.
+   */
+  let pressedBackdrop = false;
+
   function release(e: PointerEvent) {
     if (pullFrom?.id !== e.pointerId) return;
     pullFrom = null;
@@ -72,7 +78,11 @@
     onclose();
   }}
   onclose={() => !closedByUs && open && onclose()}
-  onclick={(e) => e.target === dialog && onclose()}
+  onpointerdown={(e) => (pressedBackdrop = e.target === dialog)}
+  onclick={(e) => {
+    if (e.target === dialog && pressedBackdrop) onclose();
+    pressedBackdrop = false;
+  }}
 >
   <div class="grip" aria-hidden="true" onpointerdown={grab} onpointermove={drag} onpointerup={release} onpointercancel={release}>
     <span></span>
