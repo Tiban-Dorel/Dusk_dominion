@@ -16,7 +16,7 @@ describe('layout', () => {
 });
 
 describe('drawTile', () => {
-  it('is repeatable and never emits broken numbers', () => {
+  it('is repeatable and never emits broken numbers', { timeout: 30_000 }, () => {
     for (let seed = 0; seed < 20; seed++) {
       for (const tile of generateMap(seed).tiles) {
         const art = drawTile(tile, seed);

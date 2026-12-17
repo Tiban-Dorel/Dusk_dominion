@@ -1,5 +1,6 @@
 <script lang="ts">
   import { HIT_ABOVE, type Battle } from '../engine/battle';
+  import { CARDS } from '../engine/cards';
   import { FACTIONS } from '../engine/factions';
   import type { Player, PlayerId } from '../engine/game';
   import { drawDie } from '../render/dice';
@@ -58,12 +59,21 @@
     <section>
       <svg class="emblem" viewBox="0 0 64 64" aria-hidden="true">{@html FACTION_ART[player.faction].emblem}</svg>
       <h3>{FACTIONS[player.faction].name}</h3>
+      {#if battle.cards[player.id]}
+        {@const card = CARDS[battle.cards[player.id]!]}
+        <p class="card" title={card.text}>{card.name}</p>
+      {/if}
       {#key shown}
         <div class="dice">
-          {#each current.rolls.filter((r) => r.owner === player.id) as roll (roll.shipId)}
-            <svg class="die" class:hit={roll.hit} viewBox="0 0 48 48" role="img" aria-label="{roll.value}{roll.hit ? ', a hit' : ''}">
-              {@html drawDie(player.faction, roll.value, roll.hit)}
-            </svg>
+          {#each current.rolls.filter((r) => r.owner === player.id) as roll, i (i)}
+            <div class="die" class:hit={roll.hit && !roll.blocked} class:extra={roll.shipId === null}>
+              <svg viewBox="0 0 48 48" role="img" aria-label="{roll.value}{roll.blocked ? ', a hit, blocked by a Safe Conduct' : roll.hit ? ', a hit' : ''}{roll.shipId === null ? ', the extra die' : ''}">
+                {@html drawDie(player.faction, roll.value, roll.hit && !roll.blocked)}
+              </svg>
+              {#if roll.blocked}
+                <svg class="shield" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c3.5 2 7 2.6 9.5 2.2C21.5 14 18 19.5 12 22 6 19.5 2.5 14 2.5 4.2 5 4.6 8.5 4 12 2Z" /></svg>
+              {/if}
+            </div>
           {/each}
         </div>
       {/key}
@@ -119,7 +129,16 @@
     min-height: 76px;
     margin-top: 6px;
   }
+  .card {
+    margin: 0;
+    padding: 2px 10px 3px;
+    border-radius: 10px;
+    background: #ffc48a26;
+    color: var(--sun);
+    font-size: 0.95rem;
+  }
   .die {
+    position: relative;
     width: 74px;
     animation: tumble 0.55s cubic-bezier(0.2, 0.7, 0.3, 1.2) backwards;
   }
@@ -129,8 +148,26 @@
   .die:nth-child(3) {
     animation-delay: 0.12s;
   }
+  .die svg {
+    display: block;
+    width: 100%;
+  }
   .die.hit {
     filter: drop-shadow(0 0 9px #ffd27aa0);
+  }
+  .die.extra {
+    width: 60px;
+    align-self: center;
+  }
+  .shield {
+    position: absolute;
+    right: -4px;
+    bottom: -4px;
+    width: 36px;
+    fill: #8fb8ff;
+    stroke: var(--night);
+    stroke-width: 1.6;
+    stroke-linejoin: round;
   }
   @keyframes tumble {
     from {

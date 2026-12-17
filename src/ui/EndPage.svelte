@@ -14,13 +14,17 @@
   const rival = $derived(FACTIONS[game.players.find((p) => p.id !== me)!.faction].name);
   const won = $derived(game.result?.winner === me);
   const points = $derived(victoryPoints(player));
-  const story = $derived(
-    won
-      ? `${rival} lies at the bottom of the sea, and the dusk is yours.`
-      : game.result?.winner === null
-        ? `Your last ship is lost, but it took ${rival} down with it.`
-        : `Your last ship is lost. ${rival} will collect what is left.`,
-  );
+  const winner = $derived(game.result?.winner ?? null);
+  const story = $derived.by(() => {
+    if (game.result?.by === 'points') {
+      if (won) return `Your name is sung in every port. ${rival} will pay the tithe to you now.`;
+      if (winner === null) return `You and ${rival} finish level in every way. The sea keeps both your names.`;
+      return `${rival} has outplayed you on the open sea. Your ships still sail, but the dusk is theirs.`;
+    }
+    if (won) return `${rival} lies at the bottom of the sea, and the dusk is yours.`;
+    if (winner === null) return `Your last ship is lost, but it took ${rival} down with it.`;
+    return `Your last ship is lost. ${rival} will collect what is left.`;
+  });
 
   const focus = (button: HTMLButtonElement) => button.focus();
 </script>
@@ -28,10 +32,10 @@
 <main class:won>
   <svg viewBox="-110 -110 220 220" aria-hidden="true">{@html roseWindow(player.faction, won ? 'dawn' : 'night')}</svg>
   <div>
-    <h1>{won ? 'Victory' : 'Defeat'}</h1>
+    <h1>{won ? 'Victory' : winner === null && game.result?.by === 'points' ? 'A draw' : 'Defeat'}</h1>
     <p>{story}</p>
     <p class="tally">
-      Round <span class="num">{game.round}</span>, <span class="num">{points}</span>
+      Year <span class="num">{game.year}</span>, <span class="num">{points}</span>
       victory {points === 1 ? 'point' : 'points'}
     </p>
     <button use:focus onclick={onplayagain}>Play again</button>

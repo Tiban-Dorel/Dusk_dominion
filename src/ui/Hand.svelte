@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Card } from '../engine/game';
+  import { CARDS, type Card } from '../engine/cards';
   import { drawCard } from '../render/cards';
 
   interface Props {
@@ -7,17 +7,22 @@
     open: boolean;
     /** The card picked up to be played, if any. */
     picked: number | null;
+    /** Cards left in the draw pile and in the discard pile. */
+    piles: { deck: number; discard: number };
     onopen: () => void;
     oncarddown: (card: Card, e: PointerEvent) => void;
     oncardclick: (card: Card, e: MouseEvent) => void;
   }
-  let { cards, open, picked, onopen, oncarddown, oncardclick }: Props = $props();
+  let { cards, open, picked, piles, onopen, oncarddown, oncardclick }: Props = $props();
 
   const middle = $derived((cards.length - 1) / 2);
 </script>
 
 {#if open}
-  <p class="hint">Drag a card onto the map to launch a ship from your port</p>
+  <p class="hint">
+    Tap a card to play it. Port and ship cards go on a glowing tile; battle cards wait for a fight.
+    <small>Draw pile <span class="num">{piles.deck}</span> · Discard <span class="num">{piles.discard}</span></small>
+  </p>
 {/if}
 <div class="hand" class:open role="group" aria-label="Your hand" style:--gaps={cards.length - 1}>
   {#each cards as card, i (card.id)}
@@ -26,7 +31,7 @@
       class:picked={card.id === picked}
       style:--i={i - middle}
       style:--drop="{(i - middle) ** 2}px"
-      aria-label="{open ? 'Play card' : 'Open your hand, card'} {i + 1} of {cards.length}"
+      aria-label="{open ? '' : 'Open your hand: '}{CARDS[card.kind].name}. {CARDS[card.kind].text}"
       onpointerdown={(e) => oncarddown(card, e)}
       onclick={(e) => (open ? oncardclick(card, e) : onopen())}
     >
@@ -50,7 +55,8 @@
   }
   .hand.open {
     --w: min(140px, 32vw, 36vh);
-    --spread: min(105px, 14.5vw);
+    /* Big hands squeeze together to fit the screen. */
+    --spread: min(105px, 14.5vw, calc((100vw - var(--w) - 24px) / max(var(--gaps), 1)));
     --turn: 4deg;
     height: calc(var(--w) * 1.7 + 30px);
   }
@@ -107,6 +113,13 @@
     font-size: 1.15rem;
     text-align: center;
     pointer-events: none;
+  }
+  .hint small {
+    display: block;
+    margin-top: 2px;
+    color: var(--foam);
+    font-size: 0.9rem;
+    opacity: 0.8;
   }
   /* Leaves room for the End button on phones. */
   @media (max-width: 500px) {

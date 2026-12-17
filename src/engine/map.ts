@@ -18,6 +18,9 @@ export const TERRAIN_NAMES: Record<Terrain, string> = {
 /** Every terrain but open sea, dealt in turn so each appears about equally often. */
 export const FEATURES: readonly Terrain[] = ['shallows', 'kelp', 'beach', 'haunted', 'jungle', 'temple', 'ruins', 'wreck'];
 
+/** Tiles with land on them. A ship there at the end of a year earns its owner a coin. */
+export const ISLANDS: ReadonlySet<Terrain> = new Set<Terrain>(['beach', 'haunted', 'jungle', 'temple', 'ruins']);
+
 export interface Tile {
   readonly hex: Hex;
   readonly terrain: Terrain;

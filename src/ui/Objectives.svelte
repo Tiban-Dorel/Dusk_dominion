@@ -1,20 +1,27 @@
 <script lang="ts">
   import { FACTIONS } from '../engine/factions';
-  import type { Player } from '../engine/game';
-  import { OBJECTIVES } from '../engine/objectives';
+  import { WIN_POINTS, type Player } from '../engine/game';
+  import { OBJECTIVES, type ObjectiveId } from '../engine/objectives';
   import { FACTION_ART } from '../render/factions';
 
   interface Props {
     players: readonly Player[];
+    revealed: readonly ObjectiveId[];
+    hidden: number;
+    /** Which revealed objectives each player meets right now, by player id. */
+    meets: (player: Player, id: ObjectiveId) => boolean;
     onplayer: (player: Player) => void;
   }
-  let { players, onplayer }: Props = $props();
+  let { players, revealed, hidden, meets, onplayer }: Props = $props();
 </script>
 
 <h2>Objectives</h2>
-<p class="rule">Each player can score each objective once, for one victory point.</p>
+<p class="rule">
+  A new objective is turned face up each year. When the year ends, each side scores one face-up objective it meets, for a
+  victory point. The first to <span class="num">{WIN_POINTS}</span> points wins.
+</p>
 
-{#each Object.values(OBJECTIVES) as objective (objective.id)}
+{#each revealed.map((id) => OBJECTIVES[id]) as objective (objective.id)}
   <section>
     <h3>{objective.name}</h3>
     <p>{objective.text}</p>
@@ -25,7 +32,7 @@
           <button onclick={() => onplayer(player)}>
             <svg viewBox="0 0 64 64" aria-hidden="true">{@html FACTION_ART[player.faction].emblem}</svg>
             <span class="name">{FACTIONS[player.faction].name}</span>
-            <span class="state" class:done>{done ? 'Scored' : 'Not yet'}</span>
+            <span class="state" class:done>{done ? 'Scored' : meets(player, objective.id) ? 'Met for now' : 'Not yet'}</span>
             <svg class="mark" class:done viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="10" />
               {#if done}<path d="m7 12.5 3.5 3.5L17 8.5" />{/if}
@@ -36,6 +43,12 @@
     </ul>
   </section>
 {/each}
+
+{#if hidden > 0}
+  <p class="hidden">
+    <span class="num">{hidden}</span> more {hidden === 1 ? 'objective lies' : 'objectives lie'} face down.
+  </p>
+{/if}
 
 <style>
   h2,
@@ -55,6 +68,10 @@
   }
   section {
     margin-top: 20px;
+  }
+  .hidden {
+    margin-top: 20px;
+    opacity: 0.75;
   }
   h3 {
     font-size: 1.35rem;

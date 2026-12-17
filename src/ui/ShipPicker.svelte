@@ -36,11 +36,11 @@
 {#if canBuild}
   <button class="row" onclick={onbuild}>
     <svg viewBox="-50 -42 100 84" aria-hidden="true">{@html drawPort(faction)}</svg>
-    <span>Build a new ship</span>
+    <span>Build a new ship<small><span class="num">2</span> coins</small></span>
   </button>
   <p>Or bring ships home:</p>
 {:else}
-  <p>{limit === 1 ? 'Choose one ship.' : `Choose up to ${limit} ships.`}</p>
+  <p>{#if limit === 1}Choose one ship.{:else}Choose up to <span class="num">{limit}</span> ships.{/if}</p>
 {/if}
 
 <ul>

@@ -43,3 +43,13 @@ export const CROWN =
   `<path d="M8 36 4 14l11 9 9-15 9 15 11-9-4 22Z" fill="${PALETTE.sun}" stroke="#5a2f48" stroke-width="2" stroke-linejoin="round"/>` +
   `<path d="M8 37h32v5H8Z" fill="#f2a65a" stroke="#5a2f48" stroke-width="2" stroke-linejoin="round"/>` +
   `<circle cx="24" cy="28" r="3.5" fill="#97284e"/>`;
+
+/** A stack of doubloons, stamped with a crescent so they never pass for action tokens. */
+export const COIN_ICON =
+  `<ellipse cx="24" cy="36" rx="17" ry="6" fill="#8a4f45"/>` +
+  `<path d="M7 32v4c0 3.3 7.6 6 17 6s17-2.7 17-6v-4Z" fill="#c9803f"/>` +
+  `<ellipse cx="24" cy="32" rx="17" ry="6" fill="#f2c15a"/>` +
+  `<path d="M10 24v4c0 3.3 6.3 6 14 6s14-2.7 14-6v-4Z" fill="#c9803f"/>` +
+  `<ellipse cx="24" cy="24" rx="14" ry="5" fill="#f2c15a"/>` +
+  `<circle cx="24" cy="15" r="11" fill="#ffd77a" stroke="#8a4f45" stroke-width="2"/>` +
+  `<path d="M26.5 9.5a6 6 0 1 0 0 11 7.4 7.4 0 0 1 0-11Z" fill="#c9803f"/>`;

@@ -2,8 +2,8 @@
   import type { FactionId } from '../engine/factions';
   import type { PlayerId, Port, Ship } from '../engine/game';
   import { CENTER, hexDistance, hexKey, type Hex } from '../engine/hex';
-  import { TERRAIN_NAMES, type GameMap, type Tile } from '../engine/map';
-  import { CROWN } from '../render/icons';
+  import { ISLANDS, TERRAIN_NAMES, type GameMap, type Tile } from '../engine/map';
+  import { COIN_ICON, CROWN } from '../render/icons';
   import { boundsOf, HEX_SIZE, hexToPoint, pointToHex, type Point } from '../render/layout';
   import { PALETTE } from '../render/palette';
   import { hexPath } from '../render/shapes';
@@ -66,6 +66,13 @@
   const drawn = $derived(
     map.tiles.map((t) => ({ key: hexKey(t.hex), at: hexToPoint(t.hex), art: drawTile(t, map.seed) })),
   );
+  /** Islands pay a coin a year to whoever has a ship there; a badge says so, ringed in the holder's colour. */
+  const islands = $derived(
+    map.tiles
+      .filter((t) => ISLANDS.has(t.terrain))
+      .map((t) => ({ key: hexKey(t.hex), at: hexToPoint(t.hex), holder: ships.find((s) => hexKey(s.hex) === hexKey(t.hex))?.owner ?? null })),
+  );
+  const RING: Record<FactionId, string> = { lantern: '#8fb8ff', tithe: '#ff6b5e' };
   const selectedAt = $derived(selected && hexToPoint(selected.hex));
   const targetTiles = $derived(targets.flatMap((hex) => byKey.get(hexKey(hex)) ?? []));
   const fleet = $derived(
@@ -223,7 +230,13 @@
         <g transform="translate({hexToPoint(CENTER).x} {hexToPoint(CENTER).y - 58}) scale(.95) translate(-24 -24)" aria-hidden="true">
           {@html CROWN}
         </g>
-        {#each ports as port (port.owner)}
+        {#each islands as island (island.key)}
+          <g transform="translate({island.at.x + 50} {island.at.y - 64})" aria-hidden="true">
+            <circle r="17" fill="#0d1226d0" stroke={island.holder === null ? '#ffc48a80' : RING[factionOf(island.holder)]} stroke-width={island.holder === null ? 2 : 4} />
+            <g transform="translate(-12 -12) scale(.5)">{@html COIN_ICON}</g>
+          </g>
+        {/each}
+        {#each ports as port (hexKey(port.hex))}
           {@const at = hexToPoint(port.hex)}
           <g transform="translate({at.x} {at.y - PORT_RISE})" aria-hidden="true">{@html drawPort(factionOf(port.owner))}</g>
         {/each}

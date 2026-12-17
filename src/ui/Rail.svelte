@@ -1,11 +1,12 @@
 <script lang="ts">
   import type { Faction, Tokens } from '../engine/factions';
   import { FACTION_ART } from '../render/factions';
-  import { ACTION_TOKEN, FACTION_TOKEN, FLEET_ICON, STRATEGY_ICON } from '../render/icons';
+  import { ACTION_TOKEN, COIN_ICON, FACTION_TOKEN, FLEET_ICON, STRATEGY_ICON } from '../render/icons';
 
   interface Props {
     faction: Faction;
     tokens: Tokens;
+    coins: number;
     /** The token picked up, if any. */
     armed: 'move' | 'faction' | null;
     factionActionUsed: boolean;
@@ -15,7 +16,7 @@
     ontokendown: (token: 'move' | 'faction', e: PointerEvent) => void;
     ontokenclick: (token: 'move' | 'faction', e: MouseEvent) => void;
   }
-  let { faction, tokens, armed, factionActionUsed, ready, onfaction, ontokendown, ontokenclick }: Props = $props();
+  let { faction, tokens, coins, armed, factionActionUsed, ready, onfaction, ontokendown, ontokenclick }: Props = $props();
 
   let tokenButton: HTMLButtonElement;
   export const focusToken = () => tokenButton.focus();
@@ -49,7 +50,7 @@
       class:empty={tokens.action === 0 || factionActionUsed}
       class:waiting={!ready}
       aria-pressed={armed === 'faction'}
-      aria-label="{faction.action.name}: {factionActionUsed ? 'used this round' : faction.action.text}"
+      aria-label="{faction.action.name}: {factionActionUsed ? 'used this year' : faction.action.text}"
       title={faction.action.text}
       onpointerdown={(e) => ontokendown('faction', e)}
       onclick={(e) => ontokenclick('faction', e)}
@@ -60,6 +61,12 @@
   {/if}
 
   <div class="stats">
+    <div class="pool coins" aria-label="Coins: {coins}">
+      <svg viewBox="0 0 48 48" aria-hidden="true">{@html COIN_ICON}</svg>
+      {#key coins}<span class="count num">{coins}</span>{/key}
+      <span class="label">Coins</span>
+    </div>
+
     <div class="pool">
       <svg viewBox="0 0 48 48" aria-hidden="true">{@html FLEET_ICON}</svg>
       <span class="count num">{tokens.fleet}</span>
@@ -119,6 +126,20 @@
   .stats {
     display: grid;
     gap: 12px;
+  }
+  .coins .count {
+    color: #ffd77a;
+    animation: chink 0.7s ease-out;
+  }
+  @keyframes chink {
+    30% {
+      transform: scale(1.6);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .coins .count {
+      animation: none;
+    }
   }
   .label.name {
     margin-top: 6px;
