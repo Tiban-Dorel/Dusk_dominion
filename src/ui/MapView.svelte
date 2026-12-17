@@ -1,16 +1,19 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { FactionId } from '../engine/factions';
   import type { PlayerId, Port, Ship } from '../engine/game';
   import { CENTER, hexDistance, hexKey, type Hex } from '../engine/hex';
   import { ISLANDS, TERRAIN_NAMES, type GameMap, type Tile } from '../engine/map';
   import { COIN_ICON, CROWN } from '../render/icons';
-  import { boundsOf, HEX_SIZE, hexToPoint, pointToHex, type Point } from '../render/layout';
+  import { boundsOf, HEX_HEIGHT, HEX_SIZE, hexToPoint, pointToHex, type Point } from '../render/layout';
   import { PALETTE } from '../render/palette';
+  import { discard, loadSvg, paint, release } from '../render/raster';
   import { hexPath } from '../render/shapes';
   import { ANCHORAGE, drawPort } from '../render/ship';
   import { drawTile, TILE_DEFS } from '../render/tiles';
   import { bearing } from './bearing';
   import { clamp, fit, pan, toWorld, zoomAt, type Camera, type Insets } from './camera';
+  import { boardPatch, covers, detailPatch, placement, sharpEnough, type Patch } from './detail';
   import ShipSprite from './ShipSprite.svelte';
 
   interface Props {
@@ -53,6 +56,8 @@
   const PORT_RISE = 34;
   const MOORING = 38;
   const OUTLINE = hexPath(HEX_SIZE - 3, 7);
+  /** Quiet time, in milliseconds, after a pan or zoom before a sharp close-up is painted. */
+  const SETTLE_MS = 140;
 
   let width = $state(0);
   let height = $state(0);
@@ -72,6 +77,95 @@
       .filter((t) => ISLANDS.has(t.terrain))
       .map((t) => ({ key: hexKey(t.hex), at: hexToPoint(t.hex), holder: ships.find((s) => hexKey(s.hex) === hexKey(t.hex))?.owner ?? null })),
   );
+
+  /*
+   * The glass tiles are painted into canvases, never drawn as live SVG: a whole map
+   * is some 16,000 shards, and redrawing them on each frame of a drag made panning
+   * crawl. The board canvas holds the whole map, sharp at the zoom that fits it.
+   * Zoomed in further, a detail canvas paints what is in view at screen sharpness,
+   * once the camera settles. Moving either one is a cheap job for the graphics chip.
+   */
+  let boardCanvas = $state<HTMLCanvasElement>();
+  let detailCanvas = $state<HTMLCanvasElement>();
+  let board = $state.raw<Patch | null>(null);
+  let detail = $state.raw<Patch | null>(null);
+  let boardSeed: number | null = null;
+  let boardJob = 0;
+  let detailJob = 0;
+  /** Past 3, extra pixels are invisible and cost memory. */
+  const pixelRatio = () => Math.min(3, window.devicePixelRatio || 1);
+  const fitted = $derived(fit(bounds, view, insets));
+
+  /** The tiles that reach into a patch, placed on the map. */
+  function artIn(patch: Patch): string {
+    const reachX = HEX_SIZE + 6;
+    const reachY = HEX_HEIGHT / 2 + 6;
+    let out = '';
+    for (const { at, art } of drawn) {
+      if (at.x + reachX < patch.x || at.x - reachX > patch.x + patch.w) continue;
+      if (at.y + reachY < patch.y || at.y - reachY > patch.y + patch.h) continue;
+      out += `<g transform="translate(${at.x} ${at.y})">${art}</g>`;
+    }
+    return out;
+  }
+
+  // The board: painted for each new map, and again if the window grows enough to blur it.
+  $effect(() => {
+    const canvas = boardCanvas;
+    if (!canvas || width === 0) return;
+    const seed = map.seed;
+    const want = boardPatch(bounds, fitted.scale, pixelRatio());
+    const have = untrack(() => board);
+    if (have && boardSeed === seed && have.px >= want.px * 0.8) return;
+    if (boardSeed !== seed) {
+      // Never show the last game's sea under this game's ships.
+      board = null;
+      detail = null;
+    }
+    const job = ++boardJob;
+    loadSvg(TILE_DEFS, artIn(want), want)
+      .then((image) => {
+        if (job !== boardJob) return discard(image);
+        paint(canvas, image);
+        boardSeed = seed;
+        board = want;
+      })
+      .catch((error: unknown) => console.error(error));
+  });
+
+  // The close-up: painted once the camera rests somewhere the board looks soft.
+  $effect(() => {
+    const canvas = detailCanvas;
+    const base = board;
+    const cam = camera;
+    const size = view;
+    if (!canvas || !base) return;
+    const ratio = pixelRatio();
+    if (sharpEnough(base, cam, ratio)) {
+      detailJob++;
+      if (untrack(() => detail)) {
+        detail = null;
+        release(canvas);
+      }
+      return;
+    }
+    const have = untrack(() => detail);
+    if (have && covers(have, cam, size, base, ratio)) return;
+    const timer = setTimeout(() => {
+      const want = detailPatch(cam, size, base, ratio);
+      if (!want) return;
+      const job = ++detailJob;
+      loadSvg(TILE_DEFS, artIn(want), want)
+        .then((image) => {
+          if (job !== detailJob) return discard(image);
+          paint(canvas, image);
+          detail = want;
+        })
+        .catch((error: unknown) => console.error(error));
+    }, SETTLE_MS);
+    return () => clearTimeout(timer);
+  });
+
   const RING: Record<FactionId, string> = { lantern: '#8fb8ff', tithe: '#ff6b5e' };
   const selectedAt = $derived(selected && hexToPoint(selected.hex));
   const targetTiles = $derived(targets.flatMap((hex) => byKey.get(hexKey(hex)) ?? []));
@@ -220,13 +314,28 @@
   {onwheel}
   {onkeydown}
 >
+  <canvas
+    bind:this={boardCanvas}
+    class="art board"
+    class:shown={board}
+    style:width={board && `${board.w}px`}
+    style:height={board && `${board.h}px`}
+    style:transform={board && placement(board, camera)}
+    aria-hidden="true"
+  ></canvas>
+  <canvas
+    bind:this={detailCanvas}
+    class="art"
+    hidden={!detail}
+    style:width={detail && `${detail.w}px`}
+    style:height={detail && `${detail.h}px`}
+    style:transform={detail && placement(detail, camera)}
+    aria-hidden="true"
+  ></canvas>
   <svg {width} {height}>
     <defs>{@html TILE_DEFS}</defs>
     {#if width > 0}
       <g transform="translate({camera.x} {camera.y}) scale({camera.scale})">
-        {#each drawn as tile (tile.key)}
-          <g transform="translate({tile.at.x} {tile.at.y})" aria-hidden="true">{@html tile.art}</g>
-        {/each}
         <g transform="translate({hexToPoint(CENTER).x} {hexToPoint(CENTER).y - 58}) scale(.95) translate(-24 -24)" aria-hidden="true">
           {@html CROWN}
         </g>
@@ -294,6 +403,23 @@
   }
   svg {
     display: block;
+    /* Above the canvases. */
+    position: relative;
+  }
+  .art {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: 0 0;
+    pointer-events: none;
+    will-change: transform;
+  }
+  .board {
+    opacity: 0;
+    transition: opacity 0.35s;
+  }
+  .board.shown {
+    opacity: 1;
   }
   .target {
     fill: var(--sun);
