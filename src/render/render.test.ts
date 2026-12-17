@@ -26,3 +26,20 @@ describe('drawTile', () => {
     }
   });
 });
+
+describe('every card and faction', () => {
+  it('has art with no broken numbers', async () => {
+    const { CARDS } = await import('../engine/cards');
+    const { drawCard } = await import('./cards');
+    const { FACTION_IDS } = await import('../engine/factions');
+    const { FACTION_ART } = await import('./factions');
+    const { drawDie } = await import('./dice');
+    for (const kind of Object.keys(CARDS) as (keyof typeof CARDS)[]) {
+      expect(drawCard({ id: 1, kind })).not.toMatch(/NaN|undefined|Infinity/);
+    }
+    for (const f of FACTION_IDS) {
+      expect(FACTION_ART[f].emblem.length).toBeGreaterThan(100);
+      expect(drawDie(f, 4, false)).not.toMatch(/undefined/);
+    }
+  });
+});

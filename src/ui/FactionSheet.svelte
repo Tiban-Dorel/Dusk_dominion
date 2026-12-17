@@ -1,18 +1,22 @@
 <script lang="ts">
   import { CARDS, type CardKind } from '../engine/cards';
   import { FACTIONS } from '../engine/factions';
-  import { BUILD_COST, victoryPoints, type Player } from '../engine/game';
+  import { stats, victoryPoints, type Player } from '../engine/game';
+  import { TECHS } from '../engine/tech';
   import { FACTION_ART } from '../render/factions';
-  import { ACTION_TOKEN, COIN_ICON, FLEET_ICON, STRATEGY_ICON } from '../render/icons';
+  import { ACTION_TOKEN, COIN_ICON, FLEET_ICON, LORE_ICON, STRATEGY_ICON } from '../render/icons';
   import { drawShip } from '../render/ship';
 
   interface Props {
     player: Player;
     shipCount: number;
+    /** Troops aboard the player's ships and ashore. */
+    troops: number;
   }
-  let { player, shipCount }: Props = $props();
+  let { player, shipCount, troops }: Props = $props();
 
-  const owned = $derived([...player.hand, ...player.deck, ...player.discard]);
+  const owned = $derived([...player.hand, ...player.deck, ...player.discard, ...player.played]);
+  const s = $derived(stats(player));
   /** Each kind of card the player owns, and how many, dearest first. */
   const collection = $derived.by(() => {
     const counts = new Map<CardKind, number>();
@@ -29,11 +33,12 @@
     { icon: ACTION_TOKEN, name: 'Action', count: tokens.action },
     { icon: FLEET_ICON, name: 'Fleet', count: tokens.fleet },
     { icon: STRATEGY_ICON, name: 'Strategy', count: tokens.strategy },
+    { icon: LORE_ICON, name: 'Lore', count: player.lore },
   ]);
 </script>
 
 <p class="who">
-  {player.controller === 'ai' ? 'Your rival' : 'Your faction'},
+  {player.controller === 'ai' ? 'A rival' : 'Your faction'}{player.out ? ', out of the game' : ''},
   <span class="num">{points}</span> victory {points === 1 ? 'point' : 'points'}
 </p>
 
@@ -60,13 +65,30 @@
 <h3>Ships</h3>
 <div class="ship">
   <svg viewBox="-50 -42 100 84" aria-hidden="true">{@html drawShip(faction.id)}</svg>
-  <p><b><span class="num">{shipCount}</span> {shipCount === 1 ? 'ship' : 'ships'}</b><br />An action token sails ships one tile, or builds a new one in port for <span class="num">{BUILD_COST}</span> coins.</p>
+  <p>
+    <b><span class="num">{shipCount}</span> {shipCount === 1 ? 'ship' : 'ships'}, <span class="num">{troops}</span> {troops === 1 ? 'troop' : 'troops'}</b><br />
+    An action token sails ships {s.range === 1 ? 'one tile' : 'up to two tiles'}, builds a new one in port for
+    <span class="num">{s.buildCost}</span> {s.buildCost === 1 ? 'coin' : 'coins'}, recruits <span class="num">{s.recruit}</span> troops in port
+    for a coin, or lands troops on an island. Each ship carries <span class="num">{s.hold}</span> troops.
+  </p>
 </div>
+
+<h3>Technologies</h3>
+{#if player.techs.length > 0}
+  <ul class="collection">
+    {#each player.techs as id (id)}
+      <li title={TECHS[id].text}>{TECHS[id].name}</li>
+    {/each}
+  </ul>
+{:else}
+  <p class="none">None yet. Lore from rare cards pays for them in the market.</p>
+{/if}
 
 <h3>Deck</h3>
 <p class="cards">
   <span class="num">{owned.length}</span> cards: <span class="num">{player.hand.length}</span> in hand,
-  <span class="num">{player.deck.length}</span> to draw, <span class="num">{player.discard.length}</span> discarded.
+  <span class="num">{player.deck.length}</span> to draw, <span class="num">{player.played.length}</span> played,
+  <span class="num">{player.discard.length}</span> discarded.
 </p>
 {#if player.controller === 'human'}
   <ul class="collection">

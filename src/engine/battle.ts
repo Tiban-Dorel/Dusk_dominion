@@ -1,83 +1,116 @@
 import type { CardKind } from './cards';
-import type { PlayerId, Ship } from './game';
+import type { PlayerId } from './game';
 import type { Hex } from './hex';
 import type { Rng } from './rng';
 
-/** A die sinks an enemy when it rolls higher than this, unless a card sharpens it. */
+/** A die sinks an enemy when it rolls higher than this, unless a card or technology sharpens it. */
 export const HIT_ABOVE = 7;
 
+/**
+ * Something that fights: a ship at sea, or a troop ashore. Troops have no lasting identity, so a land battle gives
+ * them negative ids of its own.
+ */
+export interface Unit {
+  readonly id: number;
+  readonly owner: PlayerId;
+  readonly hex: Hex;
+  /** Brass plating: shrugs off the first hit against it in each battle. */
+  readonly plated?: boolean;
+}
+
 export interface Roll {
-  /** null for the extra die of a Letter of Marque. */
+  /** null for an extra die from a card. */
   readonly shipId: number | null;
   readonly owner: PlayerId;
   readonly value: number;
   readonly hit: boolean;
-  /** A hit that a Safe Conduct stopped. */
+  /** A hit that a shield or plating stopped. */
   readonly blocked: boolean;
+  /** The unit the hit fell on, blocked or not. */
+  readonly target?: number;
 }
 
-/** Every surviving ship rolls once, all at the same time. */
+/** Every surviving unit rolls once, all at the same time. */
 export interface Throw {
   readonly rolls: readonly Roll[];
-  /** Ids of the ships this throw sank. */
+  /** Ids of the units this throw sank. */
   readonly sunk: readonly number[];
 }
 
-/** What each side brings besides its ships. */
+/** What each side brings besides its units. */
 export interface Edge {
   /** Hits against this side that are blocked, from the first on. */
   readonly shields: number;
   /** Extra dice this side rolls in the first throw. */
   readonly extraDice: number;
+  /** Extra dice in the first throw for each of this side's units. */
+  readonly perShip: number;
   /** How much lower than usual this side's dice need to roll to hit. */
   readonly sharpen: number;
+  /** Coins each landed hit takes from the victim's owner. */
+  readonly plunder: number;
 }
 
 /** The full record of a fight, so the screen can replay it throw by throw. */
 export interface Battle {
+  /** At sea between ships, or ashore between troops. */
+  readonly kind: 'sea' | 'land';
   readonly hex: Hex;
-  readonly combatants: readonly Ship[];
+  readonly combatants: readonly Unit[];
   readonly throws: readonly Throw[];
   /** The battle card each side played, by player id. */
   readonly cards: Readonly<Record<PlayerId, CardKind | null>>;
 }
 
-export const NO_EDGE: Edge = { shields: 0, extraDice: 0, sharpen: 0 };
+export const NO_EDGE: Edge = { shields: 0, extraDice: 0, perShip: 0, sharpen: 0, plunder: 0 };
 
-/** Rolls until at most one side is left. Both sides can go down in the same throw. */
+/**
+ * Rolls until at most one side is left. Several sides can go down in the same throw. Each hit falls on a random enemy
+ * unit, so with three sides nobody is always the one shot at.
+ */
 export function fight(
   hex: Hex,
-  combatants: readonly Ship[],
+  combatants: readonly Unit[],
   rng: Rng,
   edges: Readonly<Record<PlayerId, Edge>> = {},
   cards: Battle['cards'] = {},
+  kind: Battle['kind'] = 'sea',
 ): Battle {
   const throws: Throw[] = [];
   const shields = new Map(combatants.map((s) => [s.owner, edges[s.owner]?.shields ?? 0]));
+  const plating = new Set(combatants.filter((s) => s.plated).map((s) => s.id));
   let afloat = [...combatants];
   while (new Set(afloat.map((s) => s.owner)).size > 1) {
     const dice: { shipId: number | null; owner: PlayerId }[] = afloat.map((s) => ({ shipId: s.id, owner: s.owner }));
     if (throws.length === 0) {
       for (const owner of new Set(afloat.map((s) => s.owner))) {
-        for (let i = 0; i < (edges[owner]?.extraDice ?? 0); i++) dice.push({ shipId: null, owner });
+        const edge = edges[owner];
+        const extra = (edge?.extraDice ?? 0) + (edge?.perShip ?? 0) * afloat.filter((s) => s.owner === owner).length;
+        for (let i = 0; i < extra; i++) dice.push({ shipId: null, owner });
       }
     }
     const sunk: number[] = [];
     const rolls = dice.map(({ shipId, owner }): Roll => {
       const value = rng.int(1, 10);
       const hit = value > HIT_ABOVE - (edges[owner]?.sharpen ?? 0);
-      const victim = hit ? afloat.find((s) => s.owner !== owner && !sunk.includes(s.id)) : undefined;
-      if (!victim) return { shipId, owner, value, hit, blocked: false };
+      if (!hit) return { shipId, owner, value, hit, blocked: false };
+      const enemies = afloat.filter((s) => s.owner !== owner && !sunk.includes(s.id));
+      if (enemies.length === 0) return { shipId, owner, value, hit, blocked: false };
+      const victim = enemies[rng.int(0, enemies.length - 1)]!;
+      if (plating.has(victim.id)) {
+        plating.delete(victim.id);
+        return { shipId, owner, value, hit, blocked: true, target: victim.id };
+      }
       const shield = shields.get(victim.owner) ?? 0;
       if (shield > 0) {
         shields.set(victim.owner, shield - 1);
-        return { shipId, owner, value, hit, blocked: true };
+        return { shipId, owner, value, hit, blocked: true, target: victim.id };
       }
       sunk.push(victim.id);
-      return { shipId, owner, value, hit, blocked: false };
+      return { shipId, owner, value, hit, blocked: false, target: victim.id };
     });
     throws.push({ rolls, sunk });
     afloat = afloat.filter((s) => !sunk.includes(s.id));
   }
-  return { hex, combatants, throws, cards };
+  return { kind, hex, combatants, throws, cards };
 }

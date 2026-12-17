@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import { fade } from 'svelte/transition';
   import type { FactionId } from '../engine/factions';
-  import type { PlayerId, Port, Ship } from '../engine/game';
+  import { holderOf, type Garrison, type PlayerId, type Port, type Ship } from '../engine/game';
   import { CENTER, hexDistance, hexKey, type Hex } from '../engine/hex';
   import { ISLANDS, TERRAIN_NAMES, type GameMap, type Tile } from '../engine/map';
   import { ACTION_TOKEN, COIN_ICON, CROWN } from '../render/icons';
@@ -21,6 +21,8 @@
     map: GameMap;
     ports: readonly Port[];
     ships: readonly Ship[];
+    /** Troops ashore, each holding its island. */
+    garrisons: readonly Garrison[];
     /** The player at this screen, who may only drag their own ships. */
     me: PlayerId;
     factionOf: (player: PlayerId) => FactionId;
@@ -51,7 +53,7 @@
     ready?: boolean;
   }
   let {
-    map, ports, ships, me, factionOf, insets, selected, targets, canGrab, armed, battleAt, hovered, grabbedShip, ontap,
+    map, ports, ships, garrisons, me, factionOf, insets, selected, targets, canGrab, armed, battleAt, hovered, grabbedShip, ontap,
     onshipgrab, ontargetkey, zoomed = $bindable(false), moving = $bindable(false), ready = $bindable(false),
   }: Props = $props();
 
@@ -93,11 +95,11 @@
   const drawn = $derived(
     map.tiles.map((t) => ({ key: hexKey(t.hex), at: hexToPoint(t.hex), art: drawTile(t, map.seed) })),
   );
-  /** Islands pay a coin a year to whoever has a ship there; a badge says so, ringed in the holder's colour. */
+  /** Islands pay a coin a year to whoever holds them; a badge says so, ringed in the holder's colour. */
   const islands = $derived(
     map.tiles
       .filter((t) => ISLANDS.has(t.terrain))
-      .map((t) => ({ key: hexKey(t.hex), at: hexToPoint(t.hex), holder: ships.find((s) => hexKey(s.hex) === hexKey(t.hex))?.owner ?? null })),
+      .map((t) => ({ key: hexKey(t.hex), at: hexToPoint(t.hex), holder: holderOf({ map, ships, garrisons }, t.hex) })),
   );
 
   /*
@@ -188,7 +190,7 @@
     return () => clearTimeout(timer);
   });
 
-  const RING: Record<FactionId, string> = { lantern: '#8fb8ff', tithe: '#ff6b5e' };
+  const RING: Record<FactionId, string> = { lantern: '#8fb8ff', tithe: '#ff6b5e', archive: '#5fd8cc', leviathan: '#f0b55a' };
   const selectedAt = $derived(selected && hexToPoint(selected.hex));
   const targetTiles = $derived(targets.flatMap((hex) => byKey.get(hexKey(hex)) ?? []));
   const fleet = $derived(
@@ -454,6 +456,16 @@
             <g transform="translate(-12 -12) scale(.5)">{@html COIN_ICON}</g>
           </g>
         {/each}
+        {#each garrisons as garrison (hexKey(garrison.hex))}
+          {@const at = hexToPoint(garrison.hex)}
+          <!-- A banner planted on the island, with the number of troops holding it. -->
+          <g transform="translate({at.x - 52} {at.y - 66})" aria-hidden="true">
+            <path d="M0 18V-16" stroke="#f7e6d3" stroke-width="2.6" stroke-linecap="round" />
+            <path d="M1 -16h22l-5 7 5 7H1Z" fill={RING[factionOf(garrison.owner)]} stroke="#0d1226" stroke-width="1.4" />
+            <circle cx="0" cy="18" r="12" fill="#0d1226e0" stroke={RING[factionOf(garrison.owner)]} stroke-width="2.4" />
+            <text y="23.5" text-anchor="middle" class="count">{garrison.count}</text>
+          </g>
+        {/each}
         {#each ports as port (hexKey(port.hex))}
           {@const at = hexToPoint(port.hex)}
           <g transform="translate({at.x} {at.y - PORT_RISE})" aria-hidden="true">{@html drawPort(factionOf(port.owner))}</g>
@@ -490,7 +502,7 @@
           />
         {/each}
         {#each fleet as { ship, at, scale } (ship.id)}
-          <ShipSprite {at} {scale} faction={factionOf(ship.owner)} faded={ship.id === grabbedShip} />
+          <ShipSprite {at} {scale} faction={factionOf(ship.owner)} faded={ship.id === grabbedShip} troops={ship.troops ?? 0} plated={ship.plated ?? false} />
         {/each}
       </g>
     {/if}
@@ -505,6 +517,10 @@
 </div>
 
 <style>
+  .count {
+    font: 700 15px 'IM Fell English', Georgia, serif;
+    fill: #f7e6d3;
+  }
   .map {
     position: absolute;
     inset: 0;

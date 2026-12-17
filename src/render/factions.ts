@@ -30,7 +30,35 @@ const TITHE_EMBLEM =
   `<path d="M23 34c0 8 3 14 9 16 6-2 9-8 9-16" stroke-width="3"/>` +
   `<path d="m9.5 38 4.5-6 5.5 5M44.5 37l5.5-5 4.5 6" stroke-width="3"/></g>`;
 
+/** A drowned book, open, with the tide running through its pages. */
+const ARCHIVE_EMBLEM =
+  `<circle cx="32" cy="32" r="30" fill="#0f3b45" stroke="${PALETTE.crest}" stroke-width="2"/>` +
+  `<path d="M32 22c-6-4-13-5-20-3v26c7-2 14-1 20 3Z" fill="${PALETTE.foam}" stroke="${PALETTE.crest}" stroke-width="1.6" stroke-linejoin="round"/>` +
+  `<path d="M32 22c6-4 13-5 20-3v26c-7-2-14-1-20 3Z" fill="#e2d3b6" stroke="${PALETTE.crest}" stroke-width="1.6" stroke-linejoin="round"/>` +
+  `<path d="M16 27h11M16 32h11M37 27h11M37 32h9" stroke="#2f6f86" stroke-width="1.4" stroke-linecap="round"/>` +
+  `<path d="M10 42q5-4 10 0t11 0 11 0 11 0" fill="none" stroke="${PALETTE.crest}" stroke-width="2.4" stroke-linecap="round"/>` +
+  `<path d="M14 50q4-3 8 0t9 0 9 0 9 0" fill="none" stroke="${PALETTE.shoalInner}" stroke-width="2" stroke-linecap="round"/>` +
+  `<path d="M32 12v8" stroke="${PALETTE.sun}" stroke-width="2.4" stroke-linecap="round"/>`;
+
+/** A leviathan's skull in brass, riveted. */
+const LEVIATHAN_EMBLEM =
+  `<circle cx="32" cy="32" r="30" fill="#3a2a18" stroke="#e6b155" stroke-width="2"/>` +
+  `<path d="M10 30c4-10 14-15 24-14 11 1 19 8 20 16-6 2-10 6-12 12H22c-4-4-9-8-12-14Z" fill="#c88a2c" stroke="#ffe2a0" stroke-width="1.8" stroke-linejoin="round"/>` +
+  `<circle cx="38" cy="27" r="4.5" fill="#1d140b" stroke="#ffe2a0" stroke-width="1.2"/><circle cx="38" cy="27" r="1.6" fill="${PALETTE.sun}"/>` +
+  `<path d="M22 44l3 6 3-6 3 6 3-6 3 6 3-6" fill="none" stroke="#ffe2a0" stroke-width="1.8" stroke-linejoin="round"/>` +
+  `<g fill="#ffe2a0"><circle cx="18" cy="31" r="1.4"/><circle cx="24" cy="24" r="1.4"/><circle cx="31" cy="21" r="1.4"/><circle cx="48" cy="33" r="1.4"/></g>`;
+
 export const FACTION_ART: Record<FactionId, FactionArt> = {
   lantern: { emblem: LANTERN_EMBLEM, shipColor: '#000', ship: 'sloop' },
   tithe: { emblem: TITHE_EMBLEM, shipColor: '#d3222f', ship: 'galleon' },
+  archive: { emblem: ARCHIVE_EMBLEM, shipColor: '#2a9aa0', ship: 'sloop' },
+  leviathan: { emblem: LEVIATHAN_EMBLEM, shipColor: '#d0952e', ship: 'galleon' },
+};
+
+/** Each faction's colour, for card corners, map markers and the like. */
+export const FACTION_COLOR: Record<FactionId, string> = {
+  lantern: '#5a6fd0',
+  tithe: '#cf3340',
+  archive: '#2a9aa0',
+  leviathan: '#d0952e',
 };

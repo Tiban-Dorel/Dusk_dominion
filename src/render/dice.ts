@@ -5,6 +5,8 @@ import { LEAD } from './glass/glass';
 const GLASS: Record<FactionId, readonly string[]> = {
   lantern: ['#5a6fd0', '#3d4da8', '#2b3784', '#1d2560'],
   tithe: ['#f0605a', '#cf3340', '#a0202f', '#6e1526'],
+  archive: ['#5fc4c4', '#2f9a9e', '#1f7178', '#134a52'],
+  leviathan: ['#6fa08a', '#4a7d68', '#33594a', '#1f3a30'],
 };
 const GOLD = ['#fff0c0', '#ffd27a', '#e8a447', '#b5742c'];
 

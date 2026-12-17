@@ -13,19 +13,25 @@
   let { game, me, onplayagain }: Props = $props();
 
   const player = $derived(game.players[me]!);
-  const rival = $derived(FACTIONS[game.players.find((p) => p.id !== me)!.faction].name);
+  const rivals = $derived(
+    game.players
+      .filter((p) => p.id !== me)
+      .map((p) => FACTIONS[p.faction].name)
+      .join(' and '),
+  );
   const won = $derived(game.result?.winner === me);
   const points = $derived(victoryPoints(player));
   const winner = $derived(game.result?.winner ?? null);
+  const champion = $derived(winner === null ? rivals : FACTIONS[game.players[winner]!.faction].name);
   const story = $derived.by(() => {
     if (game.result?.by === 'points') {
-      if (won) return `Your name is sung in every port. ${rival} will pay the tithe to you now.`;
-      if (winner === null) return `You and ${rival} finish level in every way. The sea keeps both your names.`;
-      return `${rival} has outplayed you on the open sea. Your ships still sail, but the dusk is theirs.`;
+      if (won) return `Your name is sung in every port. ${rivals} will pay the tithe to you now.`;
+      if (winner === null) return `The race ends level at the top. The sea keeps every name.`;
+      return `${champion} has outplayed you on the open sea. Your ships still sail, but the dusk is theirs.`;
     }
-    if (won) return `${rival} lies at the bottom of the sea, and the dusk is yours.`;
-    if (winner === null) return `Your last ship is lost, but it took ${rival} down with it.`;
-    return `Your last ship is lost. ${rival} will collect what is left.`;
+    if (won) return `${rivals} lie at the bottom of the sea, and the dusk is yours.`;
+    if (player.out) return `Your last port is ash and your last ship is lost. ${champion} will collect what is left.`;
+    return `The sea is quiet, and nobody is left to claim it.`;
   });
 
   const focus = (button: HTMLButtonElement) => button.focus();

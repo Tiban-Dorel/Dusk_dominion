@@ -9,15 +9,18 @@
     rival: string;
     mine: number;
     theirs: number;
+    /** Troops on a beach rather than ships at sea. */
+    ashore?: boolean;
     onpledge: (cardId: number | null) => void;
   }
-  let { cards, place, rival, mine, theirs, onpledge }: Props = $props();
+  let { cards, place, rival, mine, theirs, ashore = false, onpledge }: Props = $props();
+  const unit = (n: number) => (ashore ? (n === 1 ? 'troop' : 'troops') : n === 1 ? 'ship' : 'ships');
 </script>
 
-<h2>Battle!</h2>
+<h2>{ashore ? 'Battle ashore!' : 'Battle!'}</h2>
 <p>
-  {place}: your <span class="num">{mine}</span> {mine === 1 ? 'ship' : 'ships'} against
-  <span class="num">{theirs}</span> of {rival}. Play a battle card? Your rival chooses in secret.
+  {place}: your <span class="num">{mine}</span> {unit(mine)} against
+  <span class="num">{theirs}</span> of {rival}. Play a battle card? The other side chooses in secret.
 </p>
 
 <ul>

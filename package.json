@@ -11,7 +11,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "sim": "SIM=1 vitest run src/engine/sim.test.ts"
   },
   "dependencies": {
     "@fontsource/im-fell-english": "^5.3.1"

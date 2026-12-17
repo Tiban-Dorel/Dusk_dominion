@@ -8,16 +8,35 @@
     faction: FactionId;
     scale: number;
     faded: boolean;
+    /** Troops aboard, shown as a badge on the stern. */
+    troops?: number;
+    /** Brass plating, shown as a ring round the hull. */
+    plated?: boolean;
   }
-  let { at, faction, scale, faded }: Props = $props();
+  let { at, faction, scale, faded, troops = 0, plated = false }: Props = $props();
 </script>
 
 <g class="ship" class:faded style:transform="translate({at.x}px, {at.y}px) scale({scale})" aria-hidden="true">
   <!-- The inner group rises from the water when a ship is built; the outer one sails. -->
-  <g class="hull">{@html drawShip(faction)}</g>
+  <g class="hull">
+    {#if plated}
+      <ellipse cx="0" cy="22" rx="40" ry="10" fill="none" stroke="#f0b55a" stroke-width="3" stroke-dasharray="6 4" />
+    {/if}
+    {@html drawShip(faction)}
+    {#if troops > 0}
+      <g transform="translate(30 -26)">
+        <circle r="11" fill="#97284e" stroke="#f7e6d3" stroke-width="2" />
+        <text y="5" text-anchor="middle" class="troops">{troops}</text>
+      </g>
+    {/if}
+  </g>
 </g>
 
 <style>
+  .troops {
+    font: 700 14px 'IM Fell English', Georgia, serif;
+    fill: #f7e6d3;
+  }
   .ship {
     pointer-events: none;
     transition:

@@ -58,13 +58,27 @@
   const sunk = $derived(new Set(battle.throws.flatMap((t) => t.sunk)));
   const left = (player: PlayerId) => battle.combatants.filter((s) => s.owner === player && !sunk.has(s.id)).length;
 
+  const ashore = $derived(battle.kind === 'land');
   const outcome = $derived.by(() => {
-    const rival = sides.find((p) => p.id !== me)!;
-    const name = FACTIONS[rival.faction].name;
-    if (left(me) > 0) return `You win! ${name} is sunk here.`;
-    if (left(rival.id) > 0) return `${name} wins the battle.`;
-    return 'Both sides go down together.';
+    const rivals = sides.filter((p) => p.id !== me);
+    const names = rivals.map((p) => FACTIONS[p.faction].name).join(' and ');
+    const mine = sides.some((p) => p.id === me);
+    const standing = sides.filter((p) => left(p.id) > 0);
+    if (mine && left(me) > 0) return ashore ? `You win! The island is yours.` : `You win! ${names} ${rivals.length > 1 ? 'are' : 'is'} sunk here.`;
+    if (standing.length === 1) {
+      const name = FACTIONS[standing[0]!.faction].name;
+      return ashore ? `${name} holds the island.` : `${name} wins the battle.`;
+    }
+    return ashore ? 'Nobody is left standing on the beach.' : 'Every side goes down together.';
   });
+  /** A soldier with a musket, for troops ashore. */
+  const TROOP =
+    '<circle cx="0" cy="-26" r="8" fill="#f3c2a0" stroke="#0d1226" stroke-width="2"/>' +
+    '<path d="M-10 -24h20l-3-8h-14Z" fill="#2b2446"/>' +
+    '<path d="M-11 -16h22l3 28h-28Z" fill="COLOR" stroke="#0d1226" stroke-width="2" stroke-linejoin="round"/>' +
+    '<path d="M-8 12v18M8 12v18" stroke="#2b2446" stroke-width="6" stroke-linecap="round"/>' +
+    '<path d="M16 -36 12 10" stroke="#b3716c" stroke-width="3.4" stroke-linecap="round"/>';
+  const COAT: Record<string, string> = { lantern: '#5a6fd0', tithe: '#cf3340', archive: '#2a9aa0', leviathan: '#d0952e' };
 
   function skip() {
     skipped = true;
@@ -73,10 +87,13 @@
   }
 </script>
 
-<h2>Battle!</h2>
-<p>Each ship rolls a die. <span class="num">{HIT_ABOVE + 1}</span> or more sinks an enemy.</p>
+<h2>{ashore ? 'Battle ashore!' : 'Battle!'}</h2>
+<p>
+  Each {ashore ? 'troop' : 'ship'} rolls a die. <span class="num">{HIT_ABOVE + 1}</span> or more
+  {ashore ? 'cuts down an enemy; troops holding their island hit one lower' : 'sinks an enemy'}.
+</p>
 
-<div class="sides">
+<div class="sides" style:grid-template-columns="repeat({sides.length}, minmax(0, 1fr))">
   {#each sides as player (player.id)}
     <section>
       <svg class="emblem" viewBox="0 0 64 64" aria-hidden="true">{@html FACTION_ART[player.faction].emblem}</svg>
@@ -85,18 +102,24 @@
         {@const card = CARDS[battle.cards[player.id]!]}
         <p class="card" title={card.text}>{card.name}</p>
       {/if}
-      <div class="fleet" aria-label="{left(player.id)} of {battle.combatants.filter((s) => s.owner === player.id).length} ships afloat at the end">
+      <div class="fleet" aria-label="{left(player.id)} of {battle.combatants.filter((s) => s.owner === player.id).length} {ashore ? 'troops standing' : 'ships afloat'} at the end">
         {#each battle.combatants.filter((s) => s.owner === player.id) as ship (ship.id)}
-          <svg class="boat" class:sunk={sunkSoFar.has(ship.id)} class:slow={last && !skipped} viewBox="-50 -42 100 84" aria-hidden="true">
-            {@html drawShip(player.faction)}
-          </svg>
+          {#if ashore}
+            <svg class="boat troop" class:sunk={sunkSoFar.has(ship.id)} class:slow={last && !skipped} viewBox="-24 -42 48 76" aria-hidden="true">
+              {@html TROOP.replace('COLOR', COAT[player.faction] ?? '#888')}
+            </svg>
+          {:else}
+            <svg class="boat" class:sunk={sunkSoFar.has(ship.id)} class:slow={last && !skipped} viewBox="-50 -42 100 84" aria-hidden="true">
+              {@html drawShip(player.faction)}
+            </svg>
+          {/if}
         {/each}
       </div>
       {#key shown}
         <div class="dice" class:slow={last && !skipped && battle.throws.length > 1} class:struck={struck(player.id) && !skipped}>
           {#each current.rolls.filter((r) => r.owner === player.id) as roll, i (i)}
             <div class="die" class:hit={roll.hit && !roll.blocked} class:extra={roll.shipId === null}>
-              <svg viewBox="0 0 48 48" role="img" aria-label="{roll.value}{roll.blocked ? ', a hit, blocked by a Safe Conduct' : roll.hit ? ', a hit' : ''}{roll.shipId === null ? ', the extra die' : ''}">
+              <svg viewBox="0 0 48 48" role="img" aria-label="{roll.value}{roll.blocked ? ', a hit, blocked' : roll.hit ? ', a hit' : ''}{roll.shipId === null ? ', the extra die' : ''}">
                 {@html drawDie(player.faction, roll.value, roll.hit && !roll.blocked)}
               </svg>
               {#if roll.blocked}
@@ -134,7 +157,6 @@
   }
   .sides {
     display: grid;
-    grid-template-columns: 1fr 1fr;
     gap: 12px;
     margin-top: 20px;
   }

@@ -1,23 +1,28 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { chooseAction } from '../engine/ai';
-  import { FACTIONS } from '../engine/factions';
+  import { FACTIONS, type FactionId } from '../engine/factions';
   import type { Battle } from '../engine/battle';
   import { CARDS } from '../engine/cards';
   import {
-    applyAction, BUILD_COST, buildSites, cardProblem, cardTargets, islandsHeld, newGame, portsOf, rivalOf, roomAt,
-    routes, toAct,
+    applyAction, buildSites, cardPicks, cardProblem, cardRoutes, cardTargets, embarkSites, factionsFor, garrisonAt,
+    holderOf, islandsHeld, landSites, newGame, portsOf, recallable, recruitSites, refitSites, roomAt, routes, stats,
+    studyProblem, toAct, RECRUIT_COST, WIN_POINTS,
     type Action, type Card, type Game, type Player, type PlayerId, type Ship, type YearEnd,
   } from '../engine/game';
   import { hexKey, type Hex } from '../engine/hex';
   import { ISLANDS, TERRAIN_NAMES, type Tile } from '../engine/map';
   import { OBJECTIVES } from '../engine/objectives';
+  import { TECHS } from '../engine/tech';
   import { drawCard } from '../render/cards';
   import { drawTile } from '../render/tiles';
   import { ACTION_TOKEN, FACTION_TOKEN } from '../render/icons';
   import { drawShip } from '../render/ship';
   import Banner, { type Shout } from './Banner.svelte';
   import BattleReport from './BattleReport.svelte';
+  import CardChooser from './CardChooser.svelte';
+  import StartMenu from './StartMenu.svelte';
+  import TechTree from './TechTree.svelte';
   import type { Camera } from './camera';
   import CardViewer, { type CardUse } from './CardViewer.svelte';
   import Dialog from './Dialog.svelte';
@@ -43,7 +48,10 @@
     return raw && /^\d{1,9}$/.test(raw) ? Number(raw) : randomSeed();
   }
 
-  let game = $state.raw(newGame(seedFromUrl()));
+  let seed = seedFromUrl();
+  /** False while the start menu is up. The game behind it is only a backdrop until a faction is chosen. */
+  let started = $state(false);
+  let game = $state.raw(newGame(seed, factionsFor(seed, 'lantern')));
   /** The player at this screen. */
   const ME: PlayerId = 0;
   /** Long enough to watch each ship arrive before the next one leaves. */
@@ -63,7 +71,7 @@
   const active = $derived(game.players[game.active]!);
   /** Whoever the game waits for: usually the active player, but both sides choose battle cards. */
   const actor = $derived(game.players[toAct(game)]!);
-  const rival = $derived(rivalOf(game, ME));
+  const myStats = $derived(stats(me));
   const nameOf = (player: Player) => FACTIONS[player.faction].name;
   const factionOf = (player: PlayerId) => game.players[player]!.faction;
   const sameHex = (a: Hex, b: Hex) => hexKey(a) === hexKey(b);
@@ -77,9 +85,10 @@
   let introDone = $state(true);
   /** The end-of-year news, shown once any battle has been seen. */
   let report = $state.raw<YearEnd | null>(null);
-  /** Ships stay in view until the player has seen how they sank. */
+  /** Ships stay in view until the player has seen how they sank. Troops ashore are not ships. */
   const shipsShown = $derived.by(() => {
-    const lost = battle?.combatants.filter((c) => !game.ships.some((s) => s.id === c.id)) ?? [];
+    const fought = battle?.kind === 'sea' ? (battle.combatants as readonly Ship[]) : [];
+    const lost = fought.filter((c) => !game.ships.some((s) => s.id === c.id));
     return [...game.ships, ...lost];
   });
   /** Something on screen the game waits for the player to see. */
@@ -94,7 +103,7 @@
   $effect(() => history.replaceState(null, '', `?seed=${game.map.seed}`));
 
   $effect(() => {
-    if (actor.controller !== 'ai' || game.result || busy) return;
+    if (!started || actor.controller !== 'ai' || game.result || busy) return;
     const action = chooseAction(game);
     const quick = ['card', 'buy', 'done'].includes(action.type);
     const timer = setTimeout(() => dispatch(action), game.standoff ? PLEDGE_DELAY : quick ? CARD_DELAY : AI_DELAY);
@@ -108,7 +117,7 @@
     return () => clearTimeout(timer);
   });
 
-  type Panel = 'menu' | 'objectives' | 'faction';
+  type Panel = 'menu' | 'objectives' | 'faction' | 'tech';
   let panel = $state<Panel | null>(null);
   /** Whose faction sheet the 'faction' panel shows. */
   let sheetOf = $state<PlayerId>(ME);
@@ -124,8 +133,10 @@
     | { readonly kind: 'move' | 'faction'; readonly from?: Hex }
     | { readonly kind: 'card'; readonly card: Card };
   let tool = $state.raw<Tool | null>(null);
-  /** Set when a tile needs a choice: which ships go there, or build instead. */
-  let picker = $state.raw<{ readonly kind: 'move' | 'faction'; readonly to: Hex; readonly shipIds: readonly number[]; readonly canBuild: boolean } | null>(null);
+  /** Set when a tile needs a choice: which ships go there, or build instead. A card sails one ship. */
+  let picker = $state.raw<{ readonly kind: 'move' | 'faction' | 'card'; readonly to: Hex; readonly shipIds: readonly number[]; readonly canBuild: boolean; readonly card?: Card } | null>(null);
+  /** Set when a card or Recall needs a card chosen: from the discard pile, or one to burn. */
+  let chooser = $state.raw<{ readonly card: Card | null } | null>(null);
   let notice = $state('');
   /** True when the notice says why something cannot be done. */
   let warning = $state(false);
@@ -142,8 +153,10 @@
   const myShipsAt = (hex: Hex) => game.ships.filter((s) => s.owner === ME && sameHex(s.hex, hex));
   const fromOf = (t: Tool | null): Hex | null => (t && t.kind !== 'card' ? t.from ?? null : null);
 
+  const ability = $derived(FACTIONS[me.faction].action);
   const reachable = $derived.by(() => {
     if (!tool || tool.kind === 'card') return [];
+    if (tool.kind === 'faction' && ability.kind !== 'sail') return [];
     const all = routes(game, tool.kind);
     const from = tool.from;
     if (!from) return all;
@@ -161,14 +174,14 @@
   const targets = $derived.by(() => {
     if (!tool) return [];
     if (tool.kind === 'card') return cardSpots ?? [];
+    if (tool.kind === 'faction' && ability.kind === 'refit') return refitSites(game);
     const hexes = [...reachable.map((r) => r.to), ...toolSites];
     return [...new Map(hexes.map((h) => [hexKey(h), h])).values()];
   });
-  const ability = $derived(FACTIONS[me.faction].action);
   /** Whether the faction's special move could be made from the selected tile. */
   const abilityHere = $derived.by(() => {
     const from = fromOf(tool);
-    if (!from || !ability || me.factionActionUsed) return false;
+    if (!from || ability.kind !== 'sail' || me.factionActionUsed) return false;
     const here = new Set(myShipsAt(from).map((s) => s.id));
     return routes(game, 'faction').some((r) => here.has(r.shipId));
   });
@@ -176,13 +189,22 @@
     const from = fromOf(tool);
     return from !== null && sites.some((h) => sameHex(h, from));
   });
+  /** What else the selected tile allows: troops raised, landed or taken aboard, or a ship plated. */
+  const fromHere = (sites: readonly Hex[]) => {
+    const from = fromOf(tool);
+    return from !== null && sites.some((h) => sameHex(h, from));
+  };
+  const recruitHere = $derived(fromHere(recruitSites(game)));
+  const landHere = $derived(fromHere(landSites(game)));
+  const embarkHere = $derived(fromHere(embarkSites(game)));
+  const plateHere = $derived(fromHere(refitSites(game)));
 
   const toolHint = (tool: Tool): string => {
     if (tool.kind === 'card') {
       const { name } = CARDS[tool.card.kind];
       return cardSpots ? `${name}: tap a glowing tile` : `${name}: drop it anywhere on the map to play it`;
     }
-    if (tool.kind === 'faction') return `${ability?.name}: tap a glowing tile`;
+    if (tool.kind === 'faction') return `${ability.name}: tap a glowing tile`;
     if (tool.from) {
       if (targets.length > 0) return 'Tap a glowing tile to sail';
       return myShipsAt(tool.from).length === 0 ? 'Your port' : 'No room to sail from here';
@@ -224,9 +246,15 @@
   function tileInfo(tile: Tile): string {
     const name = tileName(tile);
     if (!ISLANDS.has(tile.terrain)) return name;
-    const holder = game.ships.find((s) => sameHex(s.hex, tile.hex))?.owner;
-    if (holder === undefined) return `${name}: a ship here earns a coin each year`;
-    return holder === ME ? `${name}: yours, a coin each year` : `${name}: ${nameOf(game.players[holder]!)} holds it`;
+    const holder = holderOf(game, tile.hex);
+    const garrison = garrisonAt(game, tile.hex);
+    const held = garrison ? `, ${garrison.count} ${garrison.count === 1 ? 'troop' : 'troops'} ashore` : '';
+    if (holder === null) {
+      return garrison || game.ships.some((s) => sameHex(s.hex, tile.hex))
+        ? `${name}: contested, it pays nobody${held}`
+        : `${name}: a ship or troops here earn a coin each year`;
+    }
+    return holder === ME ? `${name}: yours, a coin each year${held}` : `${name}: ${nameOf(game.players[holder]!)} holds it${held}`;
   }
 
   // Layout: the map fits in the space the top bar and the dock leave free.
@@ -277,7 +305,7 @@
   let yearShown = 0;
   $effect(() => {
     // Waits for the map, so the words do not sit on top of its loading wheel.
-    const sailing = mapReady && game.phase === 'sail' && !busy && !game.result && !game.standoff;
+    const sailing = started && mapReady && game.phase === 'sail' && !busy && !game.result && !game.standoff;
     const year = game.year;
     if (!sailing || year === yearShown) return;
     yearShown = year;
@@ -316,15 +344,23 @@
     switch (action.type) {
       case 'move':
       case 'faction': {
-        const ids = action.type === 'move' ? action.shipIds : [action.shipId];
+        const ids = action.type === 'move' ? action.shipIds : action.shipId !== undefined ? [action.shipId] : [];
+        const to = action.to;
         const from = before.ships.find((s) => s.id === ids[0])?.hex;
-        if (from) burst(view.shipPoint(from), 'splash', 0.5);
-        later(SAIL_MS - 80, () => burst(view.shipPoint(action.to), 'splash', 0.8 + ids.length * 0.25));
-        if (gained > 0) later(SAIL_MS, () => fly(emblemOf(rival.id), purse(), gained));
+        if (from && to && !sameHex(from, to)) burst(view.shipPoint(from), 'splash', 0.5);
+        if (to) later(SAIL_MS - 80, () => burst(view.shipPoint(to), from && !sameHex(from, to) ? 'splash' : 'spark', 0.8 + ids.length * 0.25));
+        const robbed = game.players.find((p) => p.id !== ME && p.coins < before.players[p.id]!.coins);
+        if (gained > 0 && robbed) later(SAIL_MS, () => fly(emblemOf(robbed.id), purse(), gained));
         if (gained < 0) later(SAIL_MS, () => fly(purse(), emblemOf(before.active), -gained));
         if (mine) buzz(10);
         break;
       }
+      case 'recruit':
+      case 'land':
+      case 'embark':
+        later(120, () => burst(view.shipPoint(action.at), 'spark', 1));
+        if (mine) buzz(12);
+        break;
       case 'build':
         later(120, () => {
           burst(view.shipPoint(action.at), 'spark', 1.2);
@@ -410,11 +446,23 @@
     const name = nameOf(by);
     const income = game.yearEnd?.income ?? [];
     const coinsOf = (g: Game, id: PlayerId) => g.players[id]!.coins;
-    /** Coins the player lost to the rival, leaving out island income. */
+    /** Coins the player lost to a rival, leaving out island income. */
     const taken = coinsOf(before, ME) - (coinsOf(game, ME) - (income[ME] ?? 0));
+    const troopsAt = (g: Game, hex: Hex) => g.ships.filter((s) => s.owner === by.id && sameHex(s.hex, hex)).reduce((n, s) => n + s.troops, 0);
     switch (action.type) {
       case 'build':
         return mine ? 'A new ship is ready in port.' : `${name} built a ship.`;
+      case 'recruit': {
+        const raised = troopsAt(game, action.at) - troopsAt(before, action.at);
+        return mine ? `${raised} ${raised === 1 ? 'troop comes' : 'troops come'} aboard.` : `${name} recruited troops.`;
+      }
+      case 'land': {
+        const island = TERRAIN_NAMES[game.map.tiles.find((t) => sameHex(t.hex, action.at))!.terrain].toLowerCase();
+        if (game.standoff || game.battle) return mine ? 'Your troops storm the beach!' : `${name} storms the ${island}!`;
+        return mine ? 'Your troops go ashore and hold the island.' : `${name} landed troops on the ${island}.`;
+      }
+      case 'embark':
+        return mine ? 'Your troops go back aboard.' : `${name} took troops back aboard.`;
       case 'card': {
         const info = CARDS[by.hand.find((c) => c.id === action.cardId)!.kind];
         if (!mine) return taken > 0 ? `${name} played ${info.name} and took ${coinCount(taken)} from you.` : `${name} played ${info.name}.`;
@@ -430,10 +478,19 @@
         return `${info.name}: ${parts.join(', ') || 'played'}.`;
       }
       case 'faction': {
-        const special = FACTIONS[by.faction].action!;
-        if (mine || special.levy === 0) return '';
-        return taken > 0 ? `${special.name}: ${name} took a coin from you.` : `${name} sailed to collect the tithe, but your chest was empty.`;
+        const special = FACTIONS[by.faction].action;
+        if (mine) {
+          if (special.kind === 'refit') return 'Your ship is plated in brass.';
+          if (special.kind === 'recall') return `${CARDS[game.players[ME]!.hand.at(-1)!.kind].name} is back in your hand.`;
+          return '';
+        }
+        if (special.kind === 'refit') return `${name} plated a ship in brass.`;
+        if (special.kind === 'recall') return `${name} took a card back from its discard pile.`;
+        if (special.levy === 0) return '';
+        return taken > 0 ? `${special.name}: ${name} took a coin from you.` : `${name} sailed to collect the tithe.`;
       }
+      case 'study':
+        return mine ? '' : `${name} studied ${TECHS[action.techId].name}.`;
       case 'buy': {
         const info = CARDS[before.market.find((c) => c.id === action.cardId)!.kind];
         return mine ? `You bought ${info.name}.` : `${name} bought ${info.name}.`;
@@ -470,6 +527,7 @@
   }
 
   const PORT_FULL = $derived(`Your port is full. Only ${me.tokens.fleet} ships fit on one tile.`);
+  const TOO_POOR = $derived(`A new ship costs ${myStats.buildCost} coins, and you have ${me.coins}. Hold islands to earn more.`);
   const NO_TOKENS = 'No action tokens left. Play a card, or pass.';
 
   /** Picks up a token or card if it can be used now, and says why if not. */
@@ -484,7 +542,13 @@
     if (next.kind !== 'card' && me.tokens.action === 0) {
       warn(NO_TOKENS);
     } else if (next.kind === 'faction' && me.factionActionUsed) {
-      warn(`${ability?.name} is used up until next year.`);
+      warn(`${ability.name} is used up until next year.`);
+    } else if (next.kind === 'faction' && ability.kind === 'recall') {
+      // Recall needs no tile: it asks which card to take back.
+      if (recallable(game).length === 0) warn('Your discard pile is empty.');
+      else chooser = { card: null };
+    } else if (next.kind === 'faction' && ability.kind === 'refit' && refitSites(game).length === 0) {
+      warn('All your ships are plated already.');
     } else if (next.kind === 'card' && cardProblem(game, next.card.id)) {
       warn(cardProblem(game, next.card.id)!);
     } else {
@@ -514,11 +578,7 @@
     if (me.tokens.action === 0) {
       warn(NO_TOKENS);
     } else if (ships === 0 && !sites.some((h) => sameHex(h, tile.hex))) {
-      warn(
-        me.coins < BUILD_COST
-          ? `A new ship costs ${BUILD_COST} coins, and you have ${me.coins}. Hold islands to earn more.`
-          : PORT_FULL,
-      );
+      warn(me.coins < myStats.buildCost ? TOO_POOR : PORT_FULL);
     } else {
       tool = { kind: 'move', from: tile.hex };
       buzz(8);
@@ -530,10 +590,21 @@
   function useOn(tile: Tile, shipId: number | null = null) {
     if (!tool) return;
     if (tool.kind === 'card') {
-      if (!cardSpots) return dispatch({ type: 'card', cardId: tool.card.id });
-      if (cardSpots.some((h) => sameHex(h, tile.hex))) return dispatch({ type: 'card', cardId: tool.card.id, at: tile.hex });
-      warn(`${CARDS[tool.card.kind].name} must go on a glowing tile.`);
+      const card = tool.card;
+      if (!cardSpots) return playChosen(card);
+      if (!cardSpots.some((h) => sameHex(h, tile.hex))) return warn(`${CARDS[card.kind].name} must go on a glowing tile.`);
+      if (!CARDS[card.kind].effect?.sail) return dispatch({ type: 'card', cardId: card.id, at: tile.hex });
+      // A card that sails a ship: ask which, unless only one can go.
+      const able = cardRoutes(game, ME, card).filter((r) => sameHex(r.to, tile.hex)).map((r) => r.shipId);
+      const pick = shipId !== null && able.includes(shipId) ? shipId : able.length === 1 ? able[0]! : null;
+      if (pick !== null) return dispatch({ type: 'card', cardId: card.id, at: tile.hex, shipId: pick });
+      picker = { kind: 'card', to: tile.hex, shipIds: able, canBuild: false, card };
+      tool = null;
       return;
+    }
+    if (tool.kind === 'faction' && ability.kind === 'refit') {
+      if (refitSites(game).some((h) => sameHex(h, tile.hex))) return dispatch({ type: 'faction', to: tile.hex });
+      return warn(`${ability.name} needs a glowing tile, with an unplated ship of yours.`);
     }
 
     const { kind } = tool;
@@ -555,16 +626,35 @@
     } else warn(whyNot(kind, to));
   }
 
-  function sail(kind: 'move' | 'faction', shipIds: readonly number[], to: Hex) {
+  function sail(kind: 'move' | 'faction' | 'card', shipIds: readonly number[], to: Hex, card?: Card) {
+    if (kind === 'card') return dispatch({ type: 'card', cardId: card!.id, at: to, shipId: shipIds[0]! });
     dispatch(kind === 'move' ? { type: 'move', shipIds, to } : { type: 'faction', shipId: shipIds[0]!, to });
   }
 
-  function whyNot(kind: 'move' | 'faction', to: Hex): string {
-    if (kind === 'move' && isMyPort(to) && roomAt(game, to) > 0 && me.coins < BUILD_COST) {
-      return `A new ship costs ${BUILD_COST} coins, and you have ${me.coins}. Hold islands to earn more.`;
+  /** Plays a card that needs no tile: at once, or once a card to take or burn has been chosen. */
+  function playChosen(card: Card) {
+    if (cardPicks(game, ME, card) === null) return dispatch({ type: 'card', cardId: card.id });
+    chooser = { card };
+    tool = null;
+  }
+
+  function choose(cardId: number | null) {
+    const choice = chooser;
+    chooser = null;
+    if (!choice) return;
+    if (!choice.card) {
+      if (cardId !== null) dispatch({ type: 'faction', pickId: cardId });
+      return;
     }
+    dispatch(cardId === null ? { type: 'card', cardId: choice.card.id } : { type: 'card', cardId: choice.card.id, pickId: cardId });
+  }
+
+  function whyNot(kind: 'move' | 'faction', to: Hex): string {
+    if (kind === 'move' && isMyPort(to) && roomAt(game, to) > 0 && me.coins < myStats.buildCost) return TOO_POOR;
     if (roomAt(game, to) <= 0) return isMyPort(to) ? PORT_FULL : `Only ${me.tokens.fleet} ships fit on one tile.`;
-    return kind === 'move' ? 'Too far. Ships sail one tile at a time.' : `${ability?.name} sails exactly ${ability?.range === 2 ? 'two tiles' : 'to a neighbouring island'}.`;
+    if (kind === 'move') return myStats.range === 1 ? 'Too far. Ships sail one tile at a time.' : 'Too far. Ships sail up to two tiles.';
+    if (ability.kind !== 'sail') return `${ability.name} works on a glowing tile.`;
+    return `${ability.name} sails exactly ${ability.range === 2 ? 'two tiles' : 'to a neighbouring island'}.`;
   }
 
   function tapTile(tile: Tile | null, ship: Ship | null) {
@@ -697,7 +787,8 @@
     const problem = cardProblem(game, card.id);
     if (problem) return { action: null, note: problem };
     const spots = cardTargets(game, ME, card);
-    if (spots && spots.length > 1) return { action: 'Choose a tile', note: 'Then tap one of the glowing tiles.' };
+    if (spots && (spots.length > 1 || CARDS[card.kind].effect?.sail)) return { action: 'Choose a tile', note: 'Then tap one of the glowing tiles.' };
+    if (cardPicks(game, ME, card) !== null) return { action: 'Choose a card', note: null };
     return { action: 'Play', note: null };
   }
 
@@ -705,8 +796,8 @@
     viewing = null;
     if (!playable(card)) return;
     const spots = cardTargets(game, ME, card);
-    if (spots === null) dispatch({ type: 'card', cardId: card.id });
-    else if (spots.length === 1) dispatch({ type: 'card', cardId: card.id, at: spots[0] });
+    if (spots === null) playChosen(card);
+    else if (spots.length === 1 && !CARDS[card.kind].effect?.sail) dispatch({ type: 'card', cardId: card.id, at: spots[0] });
     else pickUp({ kind: 'card', card });
   }
 
@@ -714,7 +805,7 @@
   const hasMoves = $derived(myTurn && (me.tokens.action > 0 || me.hand.some((c) => playable(c))));
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || panel || picker || busy || game.standoff || viewing !== null) return;
+    if (e.key !== 'Escape' || !started || panel || picker || chooser || busy || game.standoff || viewing !== null) return;
     drag = null;
     selected = null;
     putDown();
@@ -725,8 +816,18 @@
     if (panel === which) panel = null;
   }
 
+  function begin(faction: FactionId) {
+    game = newGame(seed, factionsFor(seed, faction));
+    started = true;
+    yearShown = 0;
+    view?.recenter();
+  }
+
   function startNewGame() {
-    game = newGame(randomSeed());
+    seed = randomSeed();
+    started = false;
+    game = newGame(seed, factionsFor(seed, 'lantern'));
+    chooser = null;
     selected = null;
     viewing = null;
     panel = null;
@@ -775,6 +876,7 @@
     map={game.map}
     ports={game.ports}
     ships={shipsShown}
+    garrisons={game.garrisons}
     me={ME}
     {factionOf}
     {insets}
@@ -838,16 +940,33 @@
           <button class="chip" class:on={tool.kind === 'move'} aria-pressed={tool.kind === 'move'} onclick={() => (tool = { kind: 'move', from })}>
             Sail
           </button>
-          {#if ability && abilityHere}
+          {#if abilityHere}
             <button class="chip" class:on={tool.kind === 'faction'} aria-pressed={tool.kind === 'faction'} title={ability.text} onclick={() => (tool = { kind: 'faction', from })}>
               {ability.name}
             </button>
           {/if}
+          {#if plateHere}
+            <button class="chip" title={ability.text} onclick={() => dispatch({ type: 'faction', to: from })}>{ability.name}</button>
+          {/if}
         {/if}
         {#if buildHere}
           <button class="chip build" onclick={() => dispatch({ type: 'build', at: from })}>
-            Build a ship · <span class="num">{BUILD_COST}</span> coins
+            Build a ship · <span class="num">{myStats.buildCost}</span> {myStats.buildCost === 1 ? 'coin' : 'coins'}
           </button>
+        {/if}
+        {#if recruitHere}
+          <button class="chip build" title="Put {myStats.recruit} troops aboard your ships here" onclick={() => dispatch({ type: 'recruit', at: from })}>
+            Recruit · <span class="num">{RECRUIT_COST}</span> coin
+          </button>
+        {/if}
+        {#if landHere}
+          {@const held = garrisonAt(game, from)}
+          <button class="chip build" title="Every troop aboard your ships here goes ashore" onclick={() => dispatch({ type: 'land', at: from })}>
+            {held && held.owner !== ME ? 'Storm the beach' : 'Land troops'}
+          </button>
+        {/if}
+        {#if embarkHere}
+          <button class="chip" title="Your troops here go back aboard" onclick={() => dispatch({ type: 'embark', at: from })}>Embark</button>
         {/if}
       {/if}
       <button class="chip cancel" onclick={() => { putDown(); selected = null; }} aria-label="Cancel">
@@ -874,6 +993,7 @@
       faction={FACTIONS[me.faction]}
       tokens={me.tokens}
       coins={me.coins}
+      lore={me.lore}
       year={game.year}
       armed={tool && tool.kind !== 'card' && !tool.from ? tool.kind : null}
       factionActionUsed={me.factionActionUsed}
@@ -928,16 +1048,53 @@
     <button onclick={() => (panel = null)}>Continue</button>
     <button onclick={() => (panel = 'objectives')}>Objectives</button>
     <button onclick={() => showSheet(ME)}>Faction sheet</button>
+    <button onclick={() => (panel = 'tech')}>Technologies</button>
     <button onclick={startNewGame}>New game</button>
   </div>
   <p class="how">
-    Tap one of your ships, then a glowing tile, to sail. Hold islands to earn coins, play cards from your hand, and
-    meet objectives to score. <span class="num">3</span> points wins.
+    Tap one of your ships, then a glowing tile, to sail. Hold islands with ships or troops to earn coins, play cards
+    from your hand, and meet objectives to score. <span class="num">{WIN_POINTS}</span> points wins. A player left
+    with no port and no ship is out.
   </p>
 </Dialog>
 
 <Dialog open={panel === 'faction'} label={nameOf(sheetPlayer)} onclose={() => closePanel('faction')}>
-  <FactionSheet player={sheetPlayer} shipCount={game.ships.filter((s) => s.owner === sheetOf).length} />
+  <FactionSheet
+    player={sheetPlayer}
+    shipCount={game.ships.filter((s) => s.owner === sheetOf).length}
+    troops={game.ships.filter((s) => s.owner === sheetOf).reduce((n, s) => n + s.troops, 0) + game.garrisons.filter((g) => g.owner === sheetOf).reduce((n, g) => n + g.count, 0)}
+  />
+</Dialog>
+
+<Dialog open={panel === 'tech'} label="Technologies" onclose={() => closePanel('tech')}>
+  <h2 class="tech-title">Technologies</h2>
+  <p class="tech-note">Lore comes only from rare cards. Spend it in the market, once a year for each strategy token.</p>
+  <TechTree known={me.techs} lore={me.lore} studiesLeft={0} />
+</Dialog>
+
+<Dialog open={chooser !== null} label="Choose a card" onclose={() => (chooser = null)}>
+  {#if chooser}
+    {@const card = chooser.card}
+    {#if card === null}
+      <CardChooser
+        title={ability.name}
+        note="Which card comes back from your discard pile into your hand?"
+        cards={recallable(game)}
+        onchoose={choose}
+      />
+    {:else if CARDS[card.kind].effect?.recall}
+      <CardChooser title={CARDS[card.kind].name} note="Which card comes back into your hand?" cards={cardPicks(game, ME, card) ?? []} onchoose={choose} />
+    {:else}
+      <CardChooser
+        title={CARDS[card.kind].name}
+        note="Burn a card? It leaves the game for good."
+        cards={cardPicks(game, ME, card) ?? []}
+        whereOf={(c) => (me.hand.some((h) => h.id === c.id) ? 'In your hand' : 'In your discard pile')}
+        skip="Burn nothing"
+        onchoose={choose}
+      />
+    {/if}
+  {/if}
 </Dialog>
 
 <Dialog open={panel === 'objectives'} label="Objectives" onclose={() => closePanel('objectives')}>
@@ -958,9 +1115,9 @@
       ships={game.ships.filter((s) => choice.shipIds.includes(s.id))}
       to={choice.to}
       placeName={(hex) => tileName(game.map.tiles.find((t) => sameHex(t.hex, hex))!)}
-      max={choice.kind === 'faction' ? 1 : roomAt(game, choice.to)}
+      max={choice.kind === 'move' ? roomAt(game, choice.to) : 1}
       canBuild={choice.canBuild}
-      onsail={(shipIds) => sail(choice.kind, shipIds, choice.to)}
+      onsail={(shipIds) => sail(choice.kind, shipIds, choice.to, choice.card)}
       onbuild={() => dispatch({ type: 'build', at: choice.to })}
     />
   {/if}
@@ -969,14 +1126,17 @@
 <!-- Closing without a choice means fighting without a card. -->
 <Dialog open={pledging} label="Choose a battle card" onclose={() => pledging && dispatch({ type: 'pledge', cardId: null })}>
   {#if game.standoff}
-    {@const hex = game.standoff.hex}
+    {@const { hex, landing, sides } = game.standoff}
     {@const here = game.ships.filter((s) => sameHex(s.hex, hex))}
+    {@const held = garrisonAt(game, hex)}
+    {@const count = (id: PlayerId) => (landing ? (id === landing.owner ? landing.count : held?.owner === id ? held.count : 0) : here.filter((s) => s.owner === id).length)}
     <Pledge
       cards={me.hand.filter((c) => CARDS[c.kind].when === 'battle')}
       place={tileName(game.map.tiles.find((t) => sameHex(t.hex, hex))!)}
-      rival={nameOf(rival)}
-      mine={here.filter((s) => s.owner === ME).length}
-      theirs={here.filter((s) => s.owner !== ME).length}
+      rival={sides.filter((id) => id !== ME).map((id) => nameOf(game.players[id]!)).join(' and ')}
+      mine={count(ME)}
+      theirs={sides.filter((id) => id !== ME).reduce((n, id) => n + count(id), 0)}
+      ashore={landing !== null}
       onpledge={(cardId) => dispatch({ type: 'pledge', cardId })}
     />
   {/if}
@@ -1002,7 +1162,12 @@
     cards={game.market}
     coins={me.coins}
     news={marketNews}
+    known={me.techs}
+    lore={me.lore}
+    studiesLeft={Math.max(0, me.tokens.strategy - me.studied)}
+    problem={(id) => studyProblem(game, id)}
     onbuy={(cardId) => dispatch({ type: 'buy', cardId })}
+    onstudy={(techId) => dispatch({ type: 'study', techId })}
     ondone={() => dispatch({ type: 'done' })}
   />
 </Dialog>
@@ -1017,6 +1182,10 @@
 
 {#if over}
   <EndPage {game} me={ME} onplayagain={startNewGame} />
+{/if}
+
+{#if !started}
+  <StartMenu onstart={begin} />
 {/if}
 
 <!-- Above everything but dialogs, which the browser always puts on top. -->

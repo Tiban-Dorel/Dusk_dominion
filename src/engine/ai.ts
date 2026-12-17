@@ -1,17 +1,20 @@
 import { CARDS, type Card, type CardKind } from './cards';
+import { FACTIONS, type FactionId } from './factions';
 import {
-  BUILD_COST, buildSites, cardTargets, islandsHeld, rivalOf, roomAt, routes, toAct,
-  type Action, type Game, type PlayerId, type Ship,
+  buildSites, cardPicks, cardRoutes, cardTargets, garrisonAt, islandsHeld, landSites, recallable, recruitSites,
+  refitSites, richestRival, roomAt, routes, stats, studyProblem, toAct,
+  type Action, type Game, type Garrison, type PlayerId, type Port, type Ship,
 } from './game';
 import { CENTER, hexDistance, hexKey, type Hex } from './hex';
 import { ISLANDS } from './map';
 import type { ObjectiveId } from './objectives';
 import { createRng, hashSeed } from './rng';
+import { TECH_IDS, type TechId } from './tech';
 
 /**
- * The rival's mind. Each year it picks one face-up objective it has not scored and works toward it, while keeping an
- * eye on islands, coins and fights it can win. It never looks at the dice before they are thrown, nor at the player's
- * hand, and the same game always plays out the same way.
+ * The rivals' minds. Each year an AI picks one face-up objective it has not scored and works toward it, while keeping
+ * an eye on islands, coins, its ports and fights it can win. It never looks at the dice before they are thrown, nor at
+ * anyone's hand, and the same game always plays out the same way.
  */
 
 /** The objective the AI works toward this year, or null if it has scored them all. */
@@ -25,8 +28,11 @@ export function targetOf(game: Game, player: PlayerId): ObjectiveId | null {
 /** What the AI imagines the board will look like after an action. Battles are only guessed at. */
 interface Outlook {
   readonly ships: readonly Ship[];
+  readonly garrisons: readonly Garrison[];
   readonly coins: number;
   readonly rivalCoins: number;
+  /** Worth that the board does not show, such as a good card back in hand. */
+  readonly bonus?: number;
 }
 
 const WEIGHT = {
@@ -35,14 +41,23 @@ const WEIGHT = {
   /** Per island held, since each pays every year. */
   island: 2.2,
   coin: 1.2,
-  /** Keeping coins from the rival. */
+  /** Keeping coins from the richest rival. */
   rivalCoin: 0.6,
   ship: 3,
+  /** Per troop, aboard or ashore. */
+  troop: 0.7,
+  plate: 1.5,
+  /** Per port of its own: where it builds, and what keeps it in the game. */
+  port: 5,
+  /** Per rival port still standing. */
+  rivalPort: 2.5,
+  /** A port of its own with no ship in it and a rival close by. */
+  exposed: 2.5,
   /** Per ship of difference in a fight about to happen. */
   odds: 3,
-  /** Losing every ship, which loses the game. */
+  /** Losing every ship, which can lose the game. */
   ruin: 30,
-  /** Sinking every rival ship, which wins it. */
+  /** Sinking every ship of a portless rival, which knocks them out. */
   conquest: 18,
 };
 
@@ -53,11 +68,19 @@ export function chooseAction(game: Game): Action {
   const me = toAct(game);
   if (game.standoff) return choosePledge(game, me);
   const rng = createRng(hashSeed(game.map.seed, game.turn, 0xa1));
-  if (game.phase === 'market') return chooseBuy(game, me, rng.next());
+  if (game.phase === 'market') return chooseMarket(game, me, rng.next());
   const target = targetOf(game, me);
   const player = game.players[me]!;
-  const now: Outlook = { ships: game.ships, coins: player.coins, rivalCoins: rivalOf(game, me).coins };
+  const now: Outlook = { ships: game.ships, garrisons: game.garrisons, coins: player.coins, rivalCoins: richestRival(game, me)?.coins ?? 0 };
   const worth = (outlook: Outlook) => value(game, me, target, outlook);
+
+  // Cards cost nothing to play and are discarded at the end of the year anyway, so it plays every one that helps.
+  const hand = [...player.hand].sort((a, b) => rank(a.kind) - rank(b.kind));
+  for (const card of hand) {
+    if (cardTargets(game, me, card)?.length === 0) continue;
+    const action = playCard(game, me, card, worth, now);
+    if (action) return action;
+  }
 
   const options: { action: Action; outlook: Outlook }[] = [];
   const moveTo = (ids: readonly number[], to: Hex): Outlook => ({
@@ -75,23 +98,51 @@ export function chooseAction(game: Game): Action {
     if (all.length > 1) options.push({ action: { type: 'move', shipIds: all, to }, outlook: moveTo(all, to) });
   }
 
+  const special = FACTIONS[player.faction].action;
   for (const { shipId, to } of routes(game, 'faction')) {
     const outlook = moveTo([shipId], to);
-    const taken = Math.min(1, now.rivalCoins);
-    options.push({
-      action: { type: 'faction', shipId, to },
-      outlook: player.faction === 'tithe' ? { ...outlook, coins: now.coins + taken, rivalCoins: now.rivalCoins - taken } : outlook,
-    });
+    const taken = special.kind === 'sail' ? Math.min(special.levy, now.rivalCoins) : 0;
+    options.push({ action: { type: 'faction', shipId, to }, outlook: { ...outlook, coins: now.coins + taken, rivalCoins: now.rivalCoins - taken } });
+  }
+  for (const to of refitSites(game)) {
+    const ship = game.ships.find((s) => s.owner === me && !s.plated && hexKey(s.hex) === hexKey(to))!;
+    options.push({ action: { type: 'faction', shipId: ship.id, to }, outlook: { ...now, ships: game.ships.map((s) => (s === ship ? { ...s, plated: true } : s)) } });
+  }
+  const recall = bestOf(recallable(game), (c) => CARDS[c.kind].cost - (CARDS[c.kind].when === 'turn' ? 0 : 2));
+  if (recall && CARDS[recall.kind].cost >= 3) {
+    options.push({ action: { type: 'faction', pickId: recall.id }, outlook: { ...now, bonus: CARDS[recall.kind].cost * 0.6 } });
   }
 
+  const cost = stats(player).buildCost;
   for (const at of buildSites(game)) {
-    const ship: Ship = { id: game.nextShipId, owner: me, hex: at };
-    options.push({ action: { type: 'build', at }, outlook: { ...now, ships: [...game.ships, ship], coins: now.coins - BUILD_COST } });
+    const ship: Ship = { id: game.nextShipId, owner: me, hex: at, troops: 0, plated: false };
+    options.push({ action: { type: 'build', at }, outlook: { ...now, ships: [...game.ships, ship], coins: now.coins - cost } });
   }
 
-  // Cards cost nothing to play and are discarded at the end of the year anyway, so it plays every one it can.
-  const card = [...player.hand].sort((a, b) => PLAY_ORDER.indexOf(a.kind) - PLAY_ORDER.indexOf(b.kind)).find((c) => cardTargets(game, me, c)?.length !== 0);
-  if (card) return playCard(game, me, card, worth, now);
+  for (const at of recruitSites(game)) {
+    let left = stats(player).recruit;
+    const hold = stats(player).hold;
+    const ships = game.ships.map((s) => {
+      if (s.owner !== me || hexKey(s.hex) !== hexKey(at) || left <= 0) return s;
+      const take = Math.min(left, hold - s.troops);
+      left -= take;
+      return { ...s, troops: s.troops + take };
+    });
+    options.push({ action: { type: 'recruit', at }, outlook: { ...now, ships, coins: now.coins - 1 } });
+  }
+
+  for (const at of landSites(game)) {
+    const count = game.ships.filter((s) => s.owner === me && hexKey(s.hex) === hexKey(at)).reduce((n, s) => n + s.troops, 0);
+    const held = garrisonAt(game, at);
+    const ships = game.ships.map((s) => (s.owner === me && hexKey(s.hex) === hexKey(at) ? { ...s, troops: 0 } : s));
+    const others = game.garrisons.filter((g) => hexKey(g.hex) !== hexKey(at));
+    if (!held || held.owner === me) {
+      options.push({ action: { type: 'land', at }, outlook: { ...now, ships, garrisons: [...others, { owner: me, hex: at, count: count + (held?.count ?? 0) }] } });
+    } else if (count >= held.count + 2) {
+      // An assault it expects to win, with a few troops to spare.
+      options.push({ action: { type: 'land', at }, outlook: { ...now, ships, garrisons: [...others, { owner: me, hex: at, count: count - held.count }] } });
+    }
+  }
 
   const base = worth(now);
   let best: Action = { type: 'pass' };
@@ -107,30 +158,102 @@ export function chooseAction(game: Game): Action {
   return best;
 }
 
-/** Cards that draw or give actions first, so the cards they bring can be played too; launching ships last. */
-const PLAY_ORDER: readonly CardKind[] = ['chart', 'orders', 'parley', 'wisp', 'levy', 'sapphire', 'seal', 'ledger', 'charter', 'blackmail', 'deed', 'shipwright'];
+const bestOf = <T>(items: readonly T[], score: (item: T) => number): T | undefined =>
+  [...items].sort((a, b) => score(b) - score(a))[0];
 
-/** Plays a card, on the tile where it does the most good if it needs one. */
-function playCard(game: Game, me: PlayerId, card: Card, worth: (o: Outlook) => number, now: Outlook): Action {
-  const targets = cardTargets(game, me, card);
-  if (!targets) return { type: 'card', cardId: card.id };
-  const score = (at: Hex) => {
-    // A port is best where ships are wanted: near the centre. A new ship is judged like a build.
-    if (CARDS[card.kind].effect?.port) return -hexDistance(at, CENTER);
-    return worth({ ...now, ships: [...game.ships, { id: game.nextShipId, owner: me, hex: at }] });
-  };
-  const at = [...targets].sort((a, b) => score(b) - score(a))[0]!;
-  return { type: 'card', cardId: card.id, at };
+/** Cards that draw or give actions first, so the cards they bring can be played too; launching and sailing last. */
+const PLAY_ORDER: readonly CardKind[] = [
+  'tide', 'chart', 'orders', 'parley', 'logbook', 'burn', 'index', 'wisp', 'lamplighters', 'atlas', 'astrolabe', 'pearl',
+  'codex', 'annals', 'schematics', 'rivets', 'levy', 'interest', 'sapphire', 'seal', 'ledger', 'charter', 'blackmail',
+  'grapnel', 'sheathing', 'boarding', 'deed', 'shipwright', 'gate', 'passage',
+];
+const rank = (kind: CardKind) => {
+  const i = PLAY_ORDER.indexOf(kind);
+  return i < 0 ? PLAY_ORDER.length : i;
+};
+
+/** What it would burn: a curse first, then a plain charter once its deck has better money. */
+function burnPick(game: Game, me: PlayerId, picks: readonly Card[]): Card | undefined {
+  const cursed = picks.find((c) => c.kind === 'cursed');
+  if (cursed) return cursed;
+  const p = game.players[me]!;
+  const bought = [...p.hand, ...p.deck, ...p.discard].filter((c) => CARDS[c.kind].cost > 0).length;
+  return bought >= 3 ? picks.find((c) => c.kind === 'charter') : undefined;
 }
 
-/** Buys the dearest card it can afford, keeping enough to build while its fleet is small. */
-function chooseBuy(game: Game, me: PlayerId, luck: number): Action {
+/** Plays a card where it does the most good, or returns null when it would rather keep it. */
+function playCard(game: Game, me: PlayerId, card: Card, worth: (o: Outlook) => number, now: Outlook): Action | null {
+  const effect = CARDS[card.kind].effect!;
+  const picks = cardPicks(game, me, card);
+  let pickId: number | undefined;
+  if (picks) {
+    const pick = effect.recall ? bestOf(picks, (c) => CARDS[c.kind].cost - (CARDS[c.kind].when === 'turn' ? 0 : 2)) : burnPick(game, me, picks);
+    if (effect.recall && !pick) return null;
+    pickId = pick?.id;
+  }
+  const with_ = (action: Action): Action => (pickId === undefined ? action : { ...action, pickId } as Action);
+
+  if (effect.sail) {
+    const base = worth(now);
+    const best = bestOf(cardRoutes(game, me, card), (r) => worth({ ...now, ships: game.ships.map((s) => (s.id === r.shipId ? { ...s, hex: r.to } : s)) }));
+    if (!best) return null;
+    const gain = worth({ ...now, ships: game.ships.map((s) => (s.id === best.shipId ? { ...s, hex: best.to } : s)) }) - base;
+    return gain > 0.5 ? { type: 'card', cardId: card.id, at: best.to, shipId: best.shipId } : null;
+  }
+
+  const targets = cardTargets(game, me, card);
+  if (!targets) return with_({ type: 'card', cardId: card.id });
+  const score = (at: Hex) => {
+    // A port is best where ships are wanted: near the centre. A new ship is judged like a build.
+    if (effect.port) return -hexDistance(at, CENTER);
+    if (effect.ship) return worth({ ...now, ships: [...game.ships, { id: game.nextShipId, owner: me, hex: at, troops: 0, plated: false }] });
+    // Troops and plating go where the fighting is likeliest: nearest a rival.
+    const rivals = game.ships.filter((s) => s.owner !== me);
+    return -Math.min(99, ...rivals.map((s) => hexDistance(s.hex, at)));
+  };
+  const at = bestOf(targets, score)!;
+  return with_({ type: 'card', cardId: card.id, at });
+}
+
+/** What each faction studies first. */
+const TECH_ORDER: Record<FactionId, readonly TechId[]> = {
+  lantern: ['winds', 'ledgers', 'charts', 'compass', 'shipyards', 'marines', 'guild', 'carronades', 'citadels'],
+  tithe: ['ledgers', 'shipyards', 'winds', 'guild', 'marines', 'charts', 'carronades', 'compass', 'citadels'],
+  archive: ['ledgers', 'winds', 'shipyards', 'guild', 'charts', 'marines', 'compass', 'carronades', 'citadels'],
+  leviathan: ['marines', 'carronades', 'winds', 'citadels', 'ledgers', 'shipyards', 'charts', 'guild', 'compass'],
+};
+
+/**
+ * Studies a technology whenever it can, then buys the card it wants most among those it can afford, keeping enough to
+ * build while its fleet is small. Lore is rare, so it reaches for lore cards while its tree is unfinished.
+ */
+function chooseMarket(game: Game, me: PlayerId, luck: number): Action {
   const player = game.players[me]!;
+  const tech = TECH_ORDER[player.faction].find((id) => studyProblem(game, id) === null);
+  if (tech) return { type: 'study', techId: tech };
   const fleet = game.ships.filter((s) => s.owner === me).length;
-  const budget = player.coins - (fleet < 3 ? BUILD_COST : 0);
-  const wanted = (c: Card) => CARDS[c.kind].cost + (targetOf(game, me) === 'armada' && c.kind === 'shipwright' ? 3 : 0) + luck * 0.5;
+  const budget = player.coins - (fleet < 3 ? stats(player).buildCost : 0);
+  const learning = player.techs.length < TECH_IDS.length;
+  const wanted = (c: Card) => {
+    const info = CARDS[c.kind];
+    return (
+      info.cost +
+      (targetOf(game, me) === 'armada' && c.kind === 'shipwright' ? 3 : 0) +
+      (info.rare && learning ? 3 : 0) +
+      (info.affinity === player.faction ? 1 : 0) +
+      luck * 0.5
+    );
+  };
   const affordable = game.market.filter((c) => CARDS[c.kind].cost <= budget).sort((a, b) => wanted(b) - wanted(a));
   return affordable[0] ? { type: 'buy', cardId: affordable[0].id } : { type: 'done' };
+}
+
+/** Ports still standing on the outlook: one with a rival's ships on it and none of its owner's falls. */
+function standing(game: Game, ships: readonly Ship[]): Port[] {
+  return game.ports.filter((port) => {
+    const here = ships.filter((s) => hexKey(s.hex) === hexKey(port.hex));
+    return here.some((s) => s.owner === port.owner) || !here.some((s) => s.owner !== port.owner);
+  });
 }
 
 function value(game: Game, me: PlayerId, target: ObjectiveId | null, outlook: Outlook): number {
@@ -141,41 +264,65 @@ function value(game: Game, me: PlayerId, target: ObjectiveId | null, outlook: Ou
     const ours = here.filter((o) => o.owner === me).length;
     return ours === here.length || ours > here.length - ours;
   });
-  const held = islandsHeld({ map: game.map, ships: mine }, me);
+  const ports = standing(game, outlook.ships);
+  const board = { map: game.map, ships: [...mine, ...outlook.ships.filter((s) => s.owner !== me)], garrisons: outlook.garrisons, ports };
+  const held = islandsHeld(board, me);
+  const troops = mine.reduce((n, s) => n + s.troops, 0) + outlook.garrisons.filter((g) => g.owner === me).reduce((n, g) => n + g.count, 0);
+  const ownPorts = ports.filter((p) => p.owner === me);
+  const exposed = ownPorts.filter(
+    (p) =>
+      !mine.some((s) => hexKey(s.hex) === hexKey(p.hex)) &&
+      outlook.ships.some((s) => s.owner !== me && hexDistance(s.hex, p.hex) <= 1),
+  ).length;
   return (
-    -WEIGHT.objective * (target ? distanceTo(game, target, mine) : 0) +
-    WEIGHT.island * held.length +
+    -WEIGHT.objective * (target ? distanceTo(game, me, target, mine, outlook.garrisons, outlook.coins) : 0) +
+    WEIGHT.island * held.length * stats(game.players[me]!).islandPay +
     WEIGHT.coin * outlook.coins -
     WEIGHT.rivalCoin * outlook.rivalCoins +
     WEIGHT.ship * mine.length +
-    fights(outlook.ships, me)
+    WEIGHT.troop * troops +
+    WEIGHT.plate * mine.filter((s) => s.plated).length +
+    WEIGHT.port * ownPorts.length -
+    WEIGHT.rivalPort * ports.filter((p) => p.owner !== me).length -
+    WEIGHT.exposed * exposed +
+    fights(outlook.ships, me, ports) +
+    (outlook.bonus ?? 0)
   );
 }
 
 /**
  * Fights the outlook would start. Each counts for the ships it is likely to sink and lose, and far more when a whole
- * fleet is at stake, since a side with no ships left loses the game. It fears losing more than it likes winning.
+ * fleet is at stake with no port to rebuild from, since that knocks a player out. It fears losing more than it likes
+ * winning.
  */
-function fights(ships: readonly Ship[], me: PlayerId): number {
+function fights(ships: readonly Ship[], me: PlayerId, ports: readonly Port[]): number {
   let total = 0;
+  const fleet = (owner: PlayerId) => ships.filter((s) => s.owner === owner).length;
+  const portless = (owner: PlayerId) => !ports.some((p) => p.owner === owner);
   for (const key of new Set(ships.map((s) => hexKey(s.hex)))) {
     const here = ships.filter((s) => hexKey(s.hex) === key);
-    const ours = here.filter((s) => s.owner === me).length;
-    const theirs = here.length - ours;
-    if (ours === 0 || theirs === 0) continue;
-    total += WEIGHT.odds * (ours - theirs);
+    const ours = here.filter((s) => s.owner === me);
+    const theirs = here.filter((s) => s.owner !== me);
+    if (ours.length === 0 || theirs.length === 0) continue;
+    const strength = (side: readonly Ship[]) => side.length + side.filter((s) => s.plated).length * 0.5;
+    total += WEIGHT.odds * (strength(ours) - strength(theirs));
     const wiped = (side: number, other: number) => Math.min(0.95, Math.max(0.05, 0.59 + 0.2 * (other - side)));
-    if (ours === ships.filter((s) => s.owner === me).length) total -= WEIGHT.ruin * wiped(ours, theirs);
-    if (theirs === ships.filter((s) => s.owner !== me).length) total += WEIGHT.conquest * wiped(theirs, ours);
+    if (ours.length === fleet(me)) total -= WEIGHT.ruin * wiped(ours.length, theirs.length) * (portless(me) ? 1 : 0.4);
+    const owners = new Set(theirs.map((s) => s.owner));
+    if (owners.size === 1) {
+      const rival = [...owners][0]!;
+      if (theirs.length === fleet(rival) && portless(rival)) total += WEIGHT.conquest * wiped(theirs.length, ours.length);
+    }
   }
   return total;
 }
 
 /** Roughly how many moves or builds stand between the fleet and the objective; 0 when it is met. */
-function distanceTo(game: Game, target: ObjectiveId, fleet: readonly Ship[]): number {
-  if (fleet.length === 0) return game.map.radius * 2;
+function distanceTo(game: Game, me: PlayerId, target: ObjectiveId, fleet: readonly Ship[], garrisons: readonly Garrison[], coins: number): number {
   const toCenter = (hex: Hex) => hexDistance(hex, CENTER);
   const island = (hex: Hex) => ISLANDS.has(game.map.tiles.find((t) => hexKey(t.hex) === hexKey(hex))?.terrain ?? 'sea');
+  const mine = garrisons.filter((g) => g.owner === me);
+  if (fleet.length === 0) return game.map.radius * 2;
   switch (target) {
     case 'center':
       return Math.min(...fleet.map((s) => toCenter(s.hex)));
@@ -189,21 +336,68 @@ function distanceTo(game: Game, target: ObjectiveId, fleet: readonly Ship[]): nu
     }
     case 'armada':
       return Math.max(0, 5 - fleet.length);
+    case 'conquest': {
+      // Each missing garrison means troops to raise and an island to reach.
+      const carried = fleet.some((s) => s.troops > 0) ? 0 : 1;
+      return Math.max(0, 3 - mine.length) * 1.5 + (mine.length >= 3 ? 0 : carried);
+    }
+    case 'beachhead': {
+      const rivals = game.ports.filter((p) => p.owner !== me).map((p) => p.hex);
+      if (rivals.length === 0) return 0;
+      if (mine.some((g) => rivals.some((p) => hexDistance(p, g.hex) <= 2))) return 0;
+      const carriers = fleet.filter((s) => s.troops > 0);
+      if (carriers.length === 0) return game.map.radius;
+      return Math.min(...carriers.flatMap((s) => rivals.map((p) => Math.max(0, hexDistance(s.hex, p) - 2)))) + 1;
+    }
+    case 'hoard':
+      return Math.max(0, 10 - coins) / 2;
+    case 'scholar':
+      // Nothing at sea brings lore closer; the market does that.
+      return Math.max(0, 2 - game.players[me]!.techs.length);
+    case 'isles':
+      return Math.max(0, 4 - islandsHeld({ map: game.map, ships: fleet, garrisons }, me).length);
+    case 'harbours':
+      return Math.max(0, 3 - game.ports.filter((p) => p.owner === me).length) * 2;
+    case 'pilgrim': {
+      const nearest = (terrain: string) => {
+        const spots = game.map.tiles.filter((t) => t.terrain === terrain).map((t) => t.hex);
+        return spots.length === 0 ? 0 : Math.min(...fleet.flatMap((s) => spots.map((h) => hexDistance(s.hex, h))));
+      };
+      return nearest('temple') + nearest('ruins') + Math.max(0, 2 - fleet.length);
+    }
+    case 'blockade': {
+      const rivals = game.ports.filter((p) => p.owner !== me).map((p) => p.hex);
+      if (rivals.length === 0) return 0;
+      return Math.min(...fleet.flatMap((s) => rivals.map((p) => Math.abs(hexDistance(s.hex, p) - 1))));
+    }
+    case 'bastion':
+      return Math.max(0, 4 - Math.max(0, ...garrisons.filter((g) => g.owner === me).map((g) => g.count))) * 0.7;
+    case 'scattered':
+      return Math.max(0, 5 - new Set(fleet.map((s) => hexKey(s.hex))).size);
   }
 }
 
 /** Battle cards from best to worst, for attacking and for holding on. */
-const ATTACK: readonly CardKind[] = ['pact', 'gunners', 'marque', 'ward', 'conduct'];
-const DEFENCE: readonly CardKind[] = ['ward', 'pact', 'conduct', 'gunners', 'marque'];
+const ATTACK: readonly CardKind[] = ['pact', 'broadside', 'gunners', 'collectors', 'marque', 'ward', 'conduct'];
+const DEFENCE: readonly CardKind[] = ['ward', 'pact', 'conduct', 'broadside', 'gunners', 'collectors', 'marque'];
 
-/** Its best battle card, chosen without peeking at what the other side pledged. */
+/** Its best battle card, chosen without peeking at what the other sides pledged. */
 function choosePledge(game: Game, me: PlayerId): Action {
-  const { hex } = game.standoff!;
-  const here = game.ships.filter((s) => hexKey(s.hex) === hexKey(hex));
-  const ours = here.filter((s) => s.owner === me).length;
+  const { hex, landing } = game.standoff!;
+  let ours: number;
+  let theirs: number;
+  if (landing) {
+    const held = garrisonAt(game, hex)!;
+    ours = landing.owner === me ? landing.count : held.count;
+    theirs = landing.owner === me ? held.count : landing.count;
+  } else {
+    const here = game.ships.filter((s) => hexKey(s.hex) === hexKey(hex));
+    ours = here.filter((s) => s.owner === me).length;
+    theirs = here.length - ours;
+  }
   const cards = game.players[me]!.hand.filter((c) => CARDS[c.kind].when === 'battle');
   // Outnumbered, it wants to survive the first hits; otherwise it presses the attack.
-  const order = ours < here.length - ours ? DEFENCE : ATTACK;
+  const order = ours < theirs ? DEFENCE : ATTACK;
   const pick = [...cards].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))[0];
   return { type: 'pledge', cardId: pick?.id ?? null };
 }

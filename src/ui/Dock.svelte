@@ -1,12 +1,14 @@
 <script lang="ts">
   import type { Faction, Tokens } from '../engine/factions';
   import { FACTION_ART } from '../render/factions';
-  import { ACTION_TOKEN, COIN_ICON, FACTION_TOKEN } from '../render/icons';
+  import { ACTION_TOKEN, COIN_ICON, FACTION_TOKEN, LORE_ICON } from '../render/icons';
 
   interface Props {
     faction: Faction;
     tokens: Tokens;
     coins: number;
+    /** Lore for technologies; shown once there is some. */
+    lore: number;
     year: number;
     /** The token picked up, if any. */
     armed: 'move' | 'faction' | null;
@@ -21,7 +23,7 @@
     onpass: () => void;
   }
   let {
-    faction, tokens, coins, year, armed, factionActionUsed, ready, hasMoves, onfaction, ontokendown, ontokenclick, onpass,
+    faction, tokens, coins, lore, year, armed, factionActionUsed, ready, hasMoves, onfaction, ontokendown, ontokenclick, onpass,
   }: Props = $props();
 
   let tokenButton: HTMLButtonElement;
@@ -103,6 +105,15 @@
     </span>
     {#key coins}<span class="coins num">{coins}</span>{/key}
   </div>
+
+  {#if lore > 0}
+    <div class="purse" aria-label="Lore: {lore}" role="status" title="Lore, spent on technologies in the market">
+      <span class="disc">
+        <svg viewBox="0 0 48 48" aria-hidden="true">{@html LORE_ICON}</svg>
+      </span>
+      {#key lore}<span class="coins lore num">{lore}</span>{/key}
+    </div>
+  {/if}
 
   <button
     class="pass"
@@ -260,6 +271,9 @@
   .purse .disc {
     width: 34px;
     height: 34px;
+  }
+  .coins.lore {
+    color: #d9b8f0;
   }
   .coins {
     color: #ffd77a;
