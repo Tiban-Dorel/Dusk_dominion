@@ -1,31 +1,38 @@
 <script lang="ts">
+  import { onMount, untrack } from 'svelte';
   import { chooseAction } from '../engine/ai';
   import { FACTIONS } from '../engine/factions';
   import type { Battle } from '../engine/battle';
   import { CARDS } from '../engine/cards';
   import {
-    applyAction, BUILD_COST, buildSites, cardProblem, cardTargets, newGame, portsOf, rivalOf, roomAt, routes, toAct,
+    applyAction, BUILD_COST, buildSites, cardProblem, cardTargets, islandsHeld, newGame, portsOf, rivalOf, roomAt,
+    routes, toAct,
     type Action, type Card, type Game, type Player, type PlayerId, type Ship, type YearEnd,
   } from '../engine/game';
   import { hexKey, type Hex } from '../engine/hex';
-  import { TERRAIN_NAMES, type Tile } from '../engine/map';
+  import { ISLANDS, TERRAIN_NAMES, type Tile } from '../engine/map';
   import { OBJECTIVES } from '../engine/objectives';
   import { drawCard } from '../render/cards';
   import { drawTile } from '../render/tiles';
   import { ACTION_TOKEN, FACTION_TOKEN } from '../render/icons';
   import { drawShip } from '../render/ship';
+  import Banner, { type Shout } from './Banner.svelte';
   import BattleReport from './BattleReport.svelte';
+  import type { Camera } from './camera';
+  import CardViewer, { type CardUse } from './CardViewer.svelte';
   import Dialog from './Dialog.svelte';
+  import Dock from './Dock.svelte';
   import EndPage from './EndPage.svelte';
   import FactionSheet from './FactionSheet.svelte';
+  import { attach, burst, buzz, centerOf, fly } from './fx';
   import Hand from './Hand.svelte';
   import MapView from './MapView.svelte';
   import Objectives from './Objectives.svelte';
   import Market from './Market.svelte';
   import Pledge from './Pledge.svelte';
-  import Rail from './Rail.svelte';
   import ShipPicker from './ShipPicker.svelte';
   import VictoryCounter from './VictoryCounter.svelte';
+  import Words from './Words.svelte';
   import YearReport from './YearReport.svelte';
 
   const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]! % 1_000_000;
@@ -45,7 +52,12 @@
   const PLEDGE_DELAY = 600;
   /** Cards and purchases come quickly, one after another. */
   const CARD_DELAY = 650;
-  const BATTLE_DELAY = 900;
+  /** How long ships take to sail between tiles; matches ShipSprite. */
+  const SAIL_MS = 800;
+  /** The pause before the dice, once the battle's opening has been seen. */
+  const BATTLE_DELAY = 700;
+  /** The opening of a battle: the camera closes in and the word 'Battle!' hangs in the air. */
+  const BATTLE_INTRO_MS = 1500;
 
   const me = $derived(game.players[ME]!);
   const active = $derived(game.players[game.active]!);
@@ -59,6 +71,10 @@
   /** A fight still being shown. The game has moved on, but the screen waits for it. */
   let battle = $state.raw<Battle | null>(null);
   let battleOpen = $state(false);
+  /** Where ships have met, and where the camera was before it closed in on them. */
+  let tension = $state.raw<{ readonly hex: Hex; readonly camera: Camera | null } | null>(null);
+  /** False while a battle's opening plays, so the card choice waits for it. */
+  let introDone = $state(true);
   /** The end-of-year news, shown once any battle has been seen. */
   let report = $state.raw<YearEnd | null>(null);
   /** Ships stay in view until the player has seen how they sank. */
@@ -73,7 +89,7 @@
   const shopping = $derived(game.phase === 'market' && game.active === ME && !game.result && !busy);
   /** The rival's latest purchase, told in the market. */
   let marketNews = $state('');
-  const pledging = $derived(game.standoff !== null && toAct(game) === ME && !busy);
+  const pledging = $derived(game.standoff !== null && toAct(game) === ME && !busy && introDone);
 
   $effect(() => history.replaceState(null, '', `?seed=${game.map.seed}`));
 
@@ -87,75 +103,114 @@
 
   /** Lets the ships meet before the dice come out. */
   $effect(() => {
-    if (!battle) return;
+    if (!battle || !introDone) return;
     const timer = setTimeout(() => (battleOpen = true), BATTLE_DELAY);
     return () => clearTimeout(timer);
   });
-
-  function endBattle() {
-    battle = null;
-    battleOpen = false;
-  }
 
   type Panel = 'menu' | 'objectives' | 'faction';
   let panel = $state<Panel | null>(null);
   /** Whose faction sheet the 'faction' panel shows. */
   let sheetOf = $state<PlayerId>(ME);
   const sheetPlayer = $derived(game.players[sheetOf]!);
-  let handOpen = $state(false);
+  /** The card the hand viewer opened on, or null while it is closed. */
+  let viewing = $state<number | null>(null);
   let selected = $state.raw<Tile | null>(null);
-  /** What the player has picked up and is about to use on the map. */
-  type Tool = { readonly kind: 'move' | 'faction' } | { readonly kind: 'card'; readonly card: Card };
+  /**
+   * What the player has picked up and is about to use on the map. A sailing tool with `from` was taken up by tapping
+   * a ship or port, and only moves what is there.
+   */
+  type Tool =
+    | { readonly kind: 'move' | 'faction'; readonly from?: Hex }
+    | { readonly kind: 'card'; readonly card: Card };
   let tool = $state.raw<Tool | null>(null);
   /** Set when a tile needs a choice: which ships go there, or build instead. */
   let picker = $state.raw<{ readonly kind: 'move' | 'faction'; readonly to: Hex; readonly shipIds: readonly number[]; readonly canBuild: boolean } | null>(null);
   let notice = $state('');
+  /** True when the notice says why something cannot be done. */
+  let warning = $state(false);
 
   let view = $state.raw() as MapView;
-  let rail: Rail;
+  let dock: Dock;
+  let counter: VictoryCounter;
+  let zoomed = $state(false);
+  let mapMoving = $state(false);
 
   const isMyPort = (hex: Hex) => portsOf(game, ME).some((p) => sameHex(p, hex));
-  const reachable = $derived(tool && tool.kind !== 'card' ? routes(game, tool.kind) : []);
+  const myShipsAt = (hex: Hex) => game.ships.filter((s) => s.owner === ME && sameHex(s.hex, hex));
+  const fromOf = (t: Tool | null): Hex | null => (t && t.kind !== 'card' ? t.from ?? null : null);
+
+  const reachable = $derived.by(() => {
+    if (!tool || tool.kind === 'card') return [];
+    const all = routes(game, tool.kind);
+    const from = tool.from;
+    if (!from) return all;
+    const here = new Set(myShipsAt(from).map((s) => s.id));
+    return all.filter((r) => here.has(r.shipId));
+  });
   const sites = $derived(buildSites(game));
-  const canBuild = $derived(sites.length > 0);
+  /**
+   * Ports the picked-up token can build in. A ship picked up from its port builds from the bar below instead, so a
+   * second tap on that port never spends coins by surprise.
+   */
+  const toolSites = $derived(tool?.kind === 'move' && !tool.from ? sites : []);
   /** For a card, the tiles it must go on, or null if anywhere will do. */
   const cardSpots = $derived(tool?.kind === 'card' ? cardTargets(game, ME, tool.card) : null);
   const targets = $derived.by(() => {
     if (!tool) return [];
     if (tool.kind === 'card') return cardSpots ?? [];
-    const hexes = reachable.map((r) => r.to);
-    if (tool.kind === 'move') hexes.push(...sites);
+    const hexes = [...reachable.map((r) => r.to), ...toolSites];
     return [...new Map(hexes.map((h) => [hexKey(h), h])).values()];
   });
+  const ability = $derived(FACTIONS[me.faction].action);
+  /** Whether the faction's special move could be made from the selected tile. */
+  const abilityHere = $derived.by(() => {
+    const from = fromOf(tool);
+    if (!from || !ability || me.factionActionUsed) return false;
+    const here = new Set(myShipsAt(from).map((s) => s.id));
+    return routes(game, 'faction').some((r) => here.has(r.shipId));
+  });
+  const buildHere = $derived.by(() => {
+    const from = fromOf(tool);
+    return from !== null && sites.some((h) => sameHex(h, from));
+  });
+
   const toolHint = (tool: Tool): string => {
     if (tool.kind === 'card') {
       const { name } = CARDS[tool.card.kind];
-      return cardSpots ? `${name}: choose a glowing tile` : `${name}: drop it anywhere on the map to play it`;
+      return cardSpots ? `${name}: tap a glowing tile` : `${name}: drop it anywhere on the map to play it`;
     }
-    if (tool.kind === 'faction') return `Choose a glowing tile, two tiles away`;
-    return canBuild ? 'Choose a glowing tile to sail, or your port to build' : 'Choose a glowing tile to sail';
+    if (tool.kind === 'faction') return `${ability?.name}: tap a glowing tile`;
+    if (tool.from) {
+      if (targets.length > 0) return 'Tap a glowing tile to sail';
+      return myShipsAt(tool.from).length === 0 ? 'Your port' : 'No room to sail from here';
+    }
+    return toolSites.length > 0 ? 'Tap a glowing tile to sail, or your port to build' : 'Tap a glowing tile to sail';
   };
 
   const status = $derived(
-    battle
+    tension && !battle && !game.standoff
       ? 'Battle!'
-      : game.phase === 'market' && !game.result
-        ? game.active === ME
-          ? 'The market is open'
-          : `${nameOf(active)} is at the market`
-      : game.standoff
-        ? toAct(game) === ME
-          ? 'Battle! Choose a card'
-          : `Battle! ${nameOf(actor)} is choosing a card`
-        : notice ||
-          (tool
-            ? toolHint(tool)
-            : selected
-              ? tileName(selected)
-              : game.active === ME
-                ? 'Your turn'
-                : `${nameOf(active)} is sailing`),
+      : battle
+        ? 'Battle!'
+        : game.phase === 'market' && !game.result
+          ? game.active === ME
+            ? 'The market is open'
+            : `${nameOf(active)} is at the market`
+          : game.standoff
+            ? toAct(game) === ME
+              ? 'Battle! Choose a card'
+              : `Battle! ${nameOf(actor)} is choosing a card`
+            : notice ||
+              (tool
+                ? toolHint(tool)
+                : selected
+                  ? tileInfo(selected)
+                  : game.active === ME
+                    ? 'Your turn: tap a ship'
+                    : `${nameOf(active)} is sailing…`),
   );
+  const warnShown = $derived(warning && status === notice);
 
   function tileName(tile: Tile): string {
     const port = game.ports.find((p) => sameHex(p.hex, tile.hex));
@@ -163,12 +218,68 @@
     return port.owner === ME ? 'Your port' : `Port of ${nameOf(game.players[port.owner]!)}`;
   }
 
+  /** A tile's name, and what it is worth, for a tap on the map. */
+  function tileInfo(tile: Tile): string {
+    const name = tileName(tile);
+    if (!ISLANDS.has(tile.terrain)) return name;
+    const holder = game.ships.find((s) => sameHex(s.hex, tile.hex))?.owner;
+    if (holder === undefined) return `${name}: a ship here earns a coin each year`;
+    return holder === ME ? `${name}: yours, a coin each year` : `${name}: ${nameOf(game.players[holder]!)} holds it`;
+  }
+
+  // Layout: the map fits in the space the top bar and the dock leave free.
   let screen = $state({ width: innerWidth, height: innerHeight });
+  let topH = $state(0);
+  let bottomH = $state(0);
+  let dockW = $state(0);
+  /** Phones on their side keep the dock down the left edge. */
+  const sideways = $derived(screen.height <= 500 && screen.width > screen.height);
+  const wide = $derived(screen.width >= 900 && screen.height >= 600);
+  /** Room kept free above the hand for the bar of choices, so it never hides the ship it is about. */
+  const CONTEXT_ROOM = 58;
   const insets = $derived(
-    screen.height < 500
-      ? { top: 8, right: 76, bottom: 46, left: 76 }
-      : { top: 60, right: screen.width < 700 ? 10 : 76, bottom: 88, left: 76 },
+    sideways
+      ? { top: topH + 4, right: 76, bottom: bottomH + 4, left: dockW + 8 }
+      : { top: topH + 8, right: wide ? 76 : 8, bottom: bottomH + CONTEXT_ROOM, left: wide ? 76 : 8 },
   );
+
+  // Effects: particles, banners and the camera, so each move is felt as well as seen.
+  let fxCanvas: HTMLCanvasElement;
+  onMount(() => attach(fxCanvas));
+
+  let shout = $state.raw<Shout | null>(null);
+  let shoutId = 0;
+  function cry(title: string, sub?: string, tone?: Shout['tone']) {
+    shout = { id: ++shoutId, title, sub, tone };
+  }
+  $effect(() => {
+    if (!shout) return;
+    const timer = setTimeout(() => (shout = null), 2100);
+    return () => clearTimeout(timer);
+  });
+
+  /** A card the player has just played, rising from the hand as it takes effect. */
+  let cast = $state.raw<{ readonly id: number; readonly card: Card } | null>(null);
+  $effect(() => {
+    if (!cast) return;
+    const timer = setTimeout(() => (cast = null), 900);
+    return () => clearTimeout(timer);
+  });
+
+  const purse = () => centerOf(dock?.purse());
+  const emblemOf = (player: PlayerId) => centerOf(counter?.spot(player));
+  const middle = () => ({ x: innerWidth / 2, y: innerHeight * 0.42 });
+  const later = (ms: number, run: () => void) => setTimeout(run, ms);
+
+  /** The new year is announced as it begins; after that the dock's glow says whose turn it is. */
+  let yearShown = 0;
+  $effect(() => {
+    const sailing = game.phase === 'sail' && !busy && !game.result && !game.standoff;
+    const year = game.year;
+    if (!sailing || year === yearShown) return;
+    yearShown = year;
+    untrack(() => cry(`Year ${year}`, game.active === ME ? 'Your turn: tap a ship to sail' : `${nameOf(active)} sails first`));
+  });
 
   function dispatch(action: Action) {
     const before = game;
@@ -183,9 +294,110 @@
       picker = null;
       selected = null;
       notice = news;
+      warning = false;
     } else if (news) {
       notice = news;
+      warning = false;
     }
+    celebrate(before, action);
+    const meeting = game.standoff?.hex ?? game.battle?.hex;
+    if (meeting && !tension) beginBattle(meeting, action.type === 'move' || action.type === 'faction');
+  }
+
+  /** Splashes, sparks and coins for what an action did. */
+  function celebrate(before: Game, action: Action) {
+    const mine = before.active === ME;
+    const coinsBefore = before.players[ME]!.coins;
+    const income = game.yearEnd?.income[ME] ?? 0;
+    const gained = me.coins - coinsBefore - income;
+    switch (action.type) {
+      case 'move':
+      case 'faction': {
+        const ids = action.type === 'move' ? action.shipIds : [action.shipId];
+        const from = before.ships.find((s) => s.id === ids[0])?.hex;
+        if (from) burst(view.shipPoint(from), 'splash', 0.5);
+        later(SAIL_MS - 80, () => burst(view.shipPoint(action.to), 'splash', 0.8 + ids.length * 0.25));
+        if (gained > 0) later(SAIL_MS, () => fly(emblemOf(rival.id), purse(), gained));
+        if (gained < 0) later(SAIL_MS, () => fly(purse(), emblemOf(before.active), -gained));
+        if (mine) buzz(10);
+        break;
+      }
+      case 'build':
+        later(120, () => {
+          burst(view.shipPoint(action.at), 'spark', 1.2);
+          burst(view.shipPoint(action.at), 'splash', 0.6);
+        });
+        if (mine) buzz(15);
+        break;
+      case 'card': {
+        const at = action.at ? view.screenOf(action.at) : null;
+        if (mine) {
+          const card = before.players[ME]!.hand.find((c) => c.id === action.cardId)!;
+          cast = { id: card.id, card };
+          later(380, () => burst(at ?? middle(), 'spark', 1.3));
+          if (gained > 0) later(450, () => fly(at ?? middle(), purse(), gained));
+          buzz(12);
+        } else {
+          burst(emblemOf(before.active), 'spark', 0.6);
+          if (gained < 0) fly(purse(), emblemOf(before.active), -gained);
+          if (at) later(150, () => burst(at, 'spark', 0.9));
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  /** Ships have met: the camera closes in, the word hangs in the air, then cards and dice. */
+  function beginBattle(hex: Hex, afterSailing: boolean) {
+    const wait = afterSailing ? SAIL_MS - 200 : 0;
+    introDone = false;
+    tension = { hex, camera: null };
+    later(wait, () => {
+      if (!tension) return;
+      tension = { hex, camera: view.focus(hex) };
+      cry('Battle!', tileName(game.map.tiles.find((t) => sameHex(t.hex, hex))!), 'red');
+      buzz([40, 60, 40]);
+      later(500, () => burst(view.screenOf(hex), 'ember', 1.2));
+      later(BATTLE_INTRO_MS, () => (introDone = true));
+    });
+  }
+
+  function endBattle() {
+    const fought = battle;
+    battle = null;
+    battleOpen = false;
+    const after = tension;
+    tension = null;
+    introDone = true;
+    const sank = !!fought?.combatants.some((c) => !game.ships.some((s) => s.id === c.id));
+    if (fought && sank) {
+      const at = view.shipPoint(fought.hex);
+      later(150, () => {
+        burst(at, 'splinter', 1.2);
+        burst(at, 'smoke', 1);
+        burst(at, 'splash', 1);
+      });
+    }
+    // Back to where the player was looking, once the wreckage has settled.
+    if (after) later(sank ? 900 : 300, () => view.glide(after.camera, 800));
+  }
+
+  /** The year's report has been read: its coins fly home and any new point is cheered. */
+  function closeReport() {
+    const done = report;
+    report = null;
+    // At the very end the board is covered by the closing page, which has fanfare of its own.
+    if (!done || game.result) return;
+    const income = done.income[ME] ?? 0;
+    if (income > 0) {
+      const islands = islandsHeld(game, ME);
+      islands.forEach((hex, i) => later(250 + i * 140, () => fly(view.screenOf(hex), purse(), 1)));
+    }
+    done.scored.forEach((objective, player) => {
+      if (objective) later(300, () => burst(emblemOf(player), player === ME ? 'gold' : 'spark', player === ME ? 0.8 : 0.6));
+    });
   }
 
   /** What just happened that the player should hear about. The year's end has a report of its own. */
@@ -234,33 +446,81 @@
 
   const coinCount = (n: number) => `${n} ${n === 1 ? 'coin' : 'coins'}`;
 
+  /** Says why something cannot be done, with a buzz, and lets the words fade after a while. */
+  let warnTimer: ReturnType<typeof setTimeout> | undefined;
+  function warn(text: string) {
+    notice = text;
+    warning = true;
+    buzz([20, 40, 20]);
+    clearTimeout(warnTimer);
+    warnTimer = setTimeout(() => {
+      if (notice === text) {
+        notice = '';
+        warning = false;
+      }
+    }, 3800);
+  }
+
   function showSheet(player: PlayerId) {
     sheetOf = player;
     panel = 'faction';
   }
 
   const PORT_FULL = $derived(`Your port is full. Only ${me.tokens.fleet} ships fit on one tile.`);
+  const NO_TOKENS = 'No action tokens left. Play a card, or pass.';
 
   /** Picks up a token or card if it can be used now, and says why if not. */
   function pickUp(next: Tool): boolean {
-    selected = null;
-    handOpen = false;
+    const from = fromOf(next);
+    if (!from) selected = null;
+    viewing = null;
     notice = '';
+    warning = false;
     tool = null;
     if (!myTurn) return false; // The status line already says who is sailing.
-    if (next.kind === 'faction' && me.factionActionUsed) {
-      notice = `${FACTIONS[me.faction].action?.name} is used up until next year.`;
+    if (next.kind !== 'card' && me.tokens.action === 0) {
+      warn(NO_TOKENS);
+    } else if (next.kind === 'faction' && me.factionActionUsed) {
+      warn(`${ability?.name} is used up until next year.`);
     } else if (next.kind === 'card' && cardProblem(game, next.card.id)) {
-      notice = cardProblem(game, next.card.id)!;
+      warn(cardProblem(game, next.card.id)!);
     } else {
       tool = next;
+      if (from) selected = game.map.tiles.find((t) => sameHex(t.hex, from)) ?? null;
     }
     return tool !== null;
   }
 
   function putDown() {
     tool = null;
+    if (warning) {
+      notice = '';
+      warning = false;
+    }
+  }
+
+  /** Taps on one of the player's own ships or ports pick it up, ready to sail. Returns false for any other tile. */
+  function selectOwn(tile: Tile): boolean {
+    if (!myTurn) return false;
+    const ships = myShipsAt(tile.hex).length;
+    if (ships === 0 && !isMyPort(tile.hex)) return false;
+    tool = null;
+    selected = tile;
     notice = '';
+    warning = false;
+    if (me.tokens.action === 0) {
+      warn(NO_TOKENS);
+    } else if (ships === 0 && !sites.some((h) => sameHex(h, tile.hex))) {
+      warn(
+        me.coins < BUILD_COST
+          ? `A new ship costs ${BUILD_COST} coins, and you have ${me.coins}. Hold islands to earn more.`
+          : PORT_FULL,
+      );
+    } else {
+      tool = { kind: 'move', from: tile.hex };
+      buzz(8);
+    }
+    return true;
   }
 
   /** Uses the picked-up tool on a tile. `shipId` is set when a ship itself was dragged there. */
@@ -269,7 +529,7 @@
     if (tool.kind === 'card') {
       if (!cardSpots) return dispatch({ type: 'card', cardId: tool.card.id });
       if (cardSpots.some((h) => sameHex(h, tile.hex))) return dispatch({ type: 'card', cardId: tool.card.id, at: tile.hex });
-      notice = `${CARDS[tool.card.kind].name} must go on a glowing tile.`;
+      warn(`${CARDS[tool.card.kind].name} must go on a glowing tile.`);
       return;
     }
 
@@ -277,7 +537,7 @@
     const to = tile.hex;
     const shipIds = reachable.filter((r) => sameHex(r.to, to)).map((r) => r.shipId);
     if (shipId !== null && shipIds.includes(shipId)) return sail(kind, [shipId], to);
-    const build = shipId === null && kind === 'move' && sites.some((h) => sameHex(h, to));
+    const build = shipId === null && kind === 'move' && toolSites.some((h) => sameHex(h, to));
 
     // Ships on the same tile are alike, so if only one may go there is nothing to ask.
     const max = kind === 'faction' ? 1 : roomAt(game, to);
@@ -286,10 +546,10 @@
 
     if (build && shipIds.length === 0) dispatch({ type: 'build', at: to });
     else if (!build && obvious) sail(kind, [shipIds[0]!], to);
-    else if (shipId === null && shipIds.length > 0) {
+    else if (shipIds.length > 0) {
       picker = { kind, to, shipIds, canBuild: build };
-      putDown();
-    } else notice = whyNot(kind, to);
+      tool = null;
+    } else warn(whyNot(kind, to));
   }
 
   function sail(kind: 'move' | 'faction', shipIds: readonly number[], to: Hex) {
@@ -301,27 +561,35 @@
       return `A new ship costs ${BUILD_COST} coins, and you have ${me.coins}. Hold islands to earn more.`;
     }
     if (roomAt(game, to) <= 0) return isMyPort(to) ? PORT_FULL : `Only ${me.tokens.fleet} ships fit on one tile.`;
-    return kind === 'move'
-      ? 'Too far. Ships sail one tile at a time.'
-      : `${FACTIONS[me.faction].action?.name} sails exactly two tiles.`;
+    return kind === 'move' ? 'Too far. Ships sail one tile at a time.' : `${ability?.name} sails exactly ${ability?.range === 2 ? 'two tiles' : 'to a neighbouring island'}.`;
   }
 
   function tapTile(tile: Tile | null, ship: Ship | null) {
-    if (handOpen) {
-      handOpen = false;
+    if (!tile) {
+      putDown();
+      selected = null;
       return;
     }
-    const isTarget = tile && (tool?.kind === 'card' || targets.some((t) => sameHex(t, tile.hex)));
-    if (ship && ship.owner !== ME && !isTarget) {
+    const isTarget = tool?.kind === 'card' || targets.some((t) => sameHex(t, tile.hex));
+    if (tool && isTarget) return useOn(tile);
+    // A second tap on the chosen tile lets it go.
+    if (selected && sameHex(selected.hex, tile.hex)) {
+      putDown();
+      selected = null;
+      return;
+    }
+    if (selectOwn(tile)) return;
+    if (ship && ship.owner !== ME) {
       putDown();
       return showSheet(ship.owner);
     }
-    if (tool && tile) return useOn(tile);
+    // A token picked up from the dock explains why it cannot go there.
+    if (tool && tool.kind !== 'card' && !tool.from) return useOn(tile);
     putDown();
-    selected = tile === selected ? null : tile;
+    selected = tile;
   }
 
-  // Dragging: a token from the rail, a card from the hand, or a ship once a token is picked up.
+  // Dragging: a token from the dock, a card from the hand, or a ship.
   interface Drag {
     readonly pointerId: number;
     readonly tool: Tool;
@@ -348,6 +616,12 @@
     };
   }
 
+  /** A ship grabbed on the map sails with whatever token is up, or else as a plain move from where it is. */
+  function grabShip(ship: Ship, e: PointerEvent) {
+    const current = tool && tool.kind !== 'card' && (!tool.from || sameHex(tool.from, ship.hex)) ? tool : null;
+    startDrag(e, current ?? { kind: 'move', from: ship.hex }, ship.id);
+  }
+
   function moveDrag(e: PointerEvent) {
     if (!drag || e.pointerId !== drag.pointerId) return;
     if (!drag.active) {
@@ -367,15 +641,24 @@
     drag = null;
     const tile = view.tileAt(e.clientX, e.clientY);
     if (!active) {
-      // A tap on an own ship still counts as a tap on its tile, so a port can build under it.
-      if (shipId !== null && tile && targets.some((t) => sameHex(t, tile.hex))) useOn(tile);
+      // A tap on a ship is a tap on its tile.
+      if (shipId !== null) tapTile(tile, game.ships.find((s) => s.id === shipId) ?? null);
       return;
     }
     const origin = game.ships.find((s) => s.id === shipId);
     // Letting go over the HUD, empty space or the ship's own tile just cancels.
-    if (!tile || (origin && sameHex(origin.hex, tile.hex))) return putDown();
+    if (!tile || (origin && sameHex(origin.hex, tile.hex))) {
+      if (!origin) putDown();
+      return;
+    }
+    const isTarget = tool?.kind === 'card' || targets.some((t) => sameHex(t, tile.hex));
+    if (shipId !== null && !isTarget && fromOf(tool)) {
+      // A ship dropped where it cannot go slips back; the glowing tiles stay lit to show where it can.
+      warn(tool?.kind === 'move' ? whyNot('move', tile.hex) : whyNot('faction', tile.hex));
+      return;
+    }
     useOn(tile, shipId);
-    tool = null;
+    if (!picker) tool = null;
   }
 
   function cancelDrag(e: PointerEvent) {
@@ -387,29 +670,49 @@
   function clickTool(e: MouseEvent, next: Tool) {
     const fromKeyboard = e.detail === 0;
     if (ignoreClick && !fromKeyboard) ignoreClick = false;
-    else if (tool?.kind === next.kind) putDown();
+    else if (tool?.kind === next.kind && !fromOf(tool)) putDown();
     else pickUp(next);
   }
 
-  /** A tap on a card in the open hand plays it at once if it needs no tile, and keeps the hand open for the next. */
-  function tapCard(card: Card, e: MouseEvent) {
-    if (ignoreClick && e.detail !== 0) {
+  // The hand: a tap opens the viewer, where each card says what it can do.
+  const playable = (card: Card) => myTurn && !cardProblem(game, card.id);
+
+  function openHand(card: Card) {
+    if (ignoreClick) {
       ignoreClick = false;
       return;
     }
-    if (myTurn && !cardProblem(game, card.id) && cardTargets(game, ME, card) === null) {
-      tool = null;
-      dispatch({ type: 'card', cardId: card.id });
-      if (me.hand.length === 0 || !myTurn) handOpen = false;
-      return;
-    }
-    clickTool(e, { kind: 'card', card });
+    putDown();
+    viewing = card.id;
   }
 
+  function useOf(card: Card): CardUse {
+    const info = CARDS[card.kind];
+    if (info.when === 'battle') return { action: null, note: 'A battle card: you choose it when your ships meet a rival.' };
+    if (info.when === 'dead') return { action: null, note: 'It does nothing, and leaves your hand when the year ends.' };
+    if (!myTurn) return { action: null, note: 'You can play it on your turn.' };
+    const problem = cardProblem(game, card.id);
+    if (problem) return { action: null, note: problem };
+    const spots = cardTargets(game, ME, card);
+    if (spots && spots.length > 1) return { action: 'Choose a tile', note: 'Then tap one of the glowing tiles.' };
+    return { action: 'Play', note: null };
+  }
+
+  function useCard(card: Card) {
+    viewing = null;
+    if (!playable(card)) return;
+    const spots = cardTargets(game, ME, card);
+    if (spots === null) dispatch({ type: 'card', cardId: card.id });
+    else if (spots.length === 1) dispatch({ type: 'card', cardId: card.id, at: spots[0] });
+    else pickUp({ kind: 'card', card });
+  }
+
+  /** True while passing would throw away something the player could still do. */
+  const hasMoves = $derived(myTurn && (me.tokens.action > 0 || me.hand.some((c) => playable(c))));
+
   function onkeydown(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || panel || picker || busy || game.standoff) return;
+    if (e.key !== 'Escape' || panel || picker || busy || game.standoff || viewing !== null) return;
     drag = null;
-    handOpen = false;
     selected = null;
     putDown();
   }
@@ -422,14 +725,32 @@
   function startNewGame() {
     game = newGame(randomSeed());
     selected = null;
-    handOpen = false;
+    viewing = null;
     panel = null;
     picker = null;
     endBattle();
     report = null;
+    yearShown = 0;
     putDown();
     view.recenter();
   }
+
+  /*
+   * A few motes of light drift up over the sea. Each layer is one element whose motes are its box shadows, drawn
+   * twice, a screen apart, so the climb loops without a seam. Two moving elements, however many motes: a pan does
+   * not have to restyle a crowd of them on every frame.
+   */
+  function moteLayer(count: number, seed: number, glow: string): string {
+    const spots = Array.from({ length: count }, (_, i) => {
+      const x = (i * 37 + seed * 17) % 100;
+      const y = (i * 53 + seed * 29) % 100;
+      return [x, y] as const;
+    });
+    return [0, 100]
+      .flatMap((lift) => spots.map(([x, y]) => `${x}vw ${y + lift}vh 3px 1px ${glow}`))
+      .join(', ');
+  }
+  const MOTES = [moteLayer(5, 1, '#ffc48a99'), moteLayer(4, 4, '#ffd9a066')];
 </script>
 
 <svelte:window
@@ -441,10 +762,12 @@
 />
 
 <!-- The end page covers the board, so nothing under it should take focus. -->
-<div class="board" inert={over}>
+<div class="board" class:sideways inert={over} style:--dock="{dockW}px">
 {#key game.map}
   <MapView
     bind:this={view}
+    bind:zoomed
+    bind:moving={mapMoving}
     map={game.map}
     ports={game.ports}
     ships={shipsShown}
@@ -453,73 +776,119 @@
     {insets}
     {selected}
     {targets}
-    canGrab={tool !== null && tool.kind !== 'card'}
+    canGrab={myTurn && me.tokens.action > 0}
+    armed={tool !== null && tool.kind !== 'card' && !tool.from}
+    battleAt={tension?.hex ?? null}
     hovered={drag?.over ?? null}
     grabbedShip={drag?.active ? drag.shipId : null}
     ontap={tapTile}
-    onshipgrab={(ship: Ship, e) => tool && startDrag(e, tool, ship.id)}
+    onshipgrab={grabShip}
     ontargetkey={(tile) => {
       useOn(tile);
-      if (!picker) rail.focusToken();
+      if (!picker) dock.focusToken();
     }}
   />
 {/key}
 
-<p class="status" aria-live="polite">{status}</p>
+<div class="motes" class:resting={mapMoving} aria-hidden="true">
+  {#each MOTES as shadows, i (i)}
+    <span style:box-shadow={shadows}></span>
+  {/each}
+</div>
+<div class="vignette" class:on={tension !== null} aria-hidden="true"></div>
 
-<VictoryCounter players={game.players} onclick={() => (panel = 'objectives')} />
+<header class="top" bind:clientHeight={topH}>
+  <VictoryCounter bind:this={counter} players={game.players} onclick={() => (panel = 'objectives')} />
+  <div class="status-slot">
+    {#key status}
+      <p class="status" class:warn={warnShown} class:waiting={!myTurn && !game.result} aria-live="polite"><Words text={status} /></p>
+    {/key}
+  </div>
+  <button class="round-button menu" onclick={() => (panel = 'menu')} aria-label="Menu">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14" /></svg>
+  </button>
+</header>
 
-<button class="round-button menu" onclick={() => (panel = 'menu')} aria-label="Menu">
-  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14" /></svg>
-</button>
-
-<Rail
-  bind:this={rail}
-  faction={FACTIONS[me.faction]}
-  tokens={me.tokens}
-  coins={me.coins}
-  armed={tool && tool.kind !== 'card' ? tool.kind : null}
-  factionActionUsed={me.factionActionUsed}
-  ready={myTurn}
-  onfaction={() => showSheet(ME)}
-  ontokendown={(kind, e) => startDrag(e, { kind })}
-  ontokenclick={(kind, e) => clickTool(e, { kind })}
-/>
-
-<div class="corner">
-  <button class="round-button zoom" onclick={() => view.zoom(1.35)} aria-label="Zoom in">
+<div class="corner" style:bottom="{bottomH + 12}px">
+  <button class="round-button zoom" onclick={() => view.zoom(1.35)} aria-label="Zoom in" title="Zoom in (+)">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
   </button>
-  <button class="round-button zoom" onclick={() => view.zoom(1 / 1.35)} aria-label="Zoom out">
+  <button class="round-button zoom" onclick={() => view.zoom(1 / 1.35)} aria-label="Zoom out" title="Zoom out (−)">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
   </button>
-  <button class="round-button" onclick={() => view.recenter()} aria-label="Show whole map">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg>
-  </button>
-  <button class="pass" disabled={!myTurn} onclick={() => dispatch({ type: 'pass' })}>
-    <span>Year <b class="num">{game.year}</b></span>
-    Pass
-  </button>
+  {#if zoomed || wide}
+    <button class="round-button recenter" onclick={() => view.recenter()} aria-label="Show whole map" title="Show whole map (0)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg>
+    </button>
+  {/if}
 </div>
 
-<!-- After the corner buttons, so an open hand lies on top of them. -->
-{#if me.hand.length > 0}
-  <Hand
-    cards={me.hand}
-    open={handOpen}
-    picked={tool?.kind === 'card' ? tool.card.id : null}
-    onopen={() => {
-      if (ignoreClick) {
-        ignoreClick = false;
-        return;
-      }
-      putDown();
-      handOpen = true;
-    }}
-    oncarddown={(card, e) => startDrag(e, { kind: 'card', card })}
-    oncardclick={tapCard}
-    piles={{ deck: me.deck.length, discard: me.discard.length }}
-  />
+<div class="bottom" bind:clientHeight={bottomH}>
+  {#if myTurn && tool && (tool.kind === 'card' || tool.from)}
+    <div class="context" role="toolbar" aria-label="Choices for the chosen tile">
+      {#if tool.kind === 'card'}
+        <span class="what">{CARDS[tool.card.kind].name}</span>
+      {:else}
+        {@const from = tool.from!}
+        {#if myShipsAt(from).length > 0}
+          <button class="chip" class:on={tool.kind === 'move'} aria-pressed={tool.kind === 'move'} onclick={() => (tool = { kind: 'move', from })}>
+            Sail
+          </button>
+          {#if ability && abilityHere}
+            <button class="chip" class:on={tool.kind === 'faction'} aria-pressed={tool.kind === 'faction'} title={ability.text} onclick={() => (tool = { kind: 'faction', from })}>
+              {ability.name}
+            </button>
+          {/if}
+        {/if}
+        {#if buildHere}
+          <button class="chip build" onclick={() => dispatch({ type: 'build', at: from })}>
+            Build a ship · <span class="num">{BUILD_COST}</span> coins
+          </button>
+        {/if}
+      {/if}
+      <button class="chip cancel" onclick={() => { putDown(); selected = null; }} aria-label="Cancel">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+      </button>
+    </div>
+  {/if}
+
+  {#if me.hand.length > 0}
+    <Hand
+      cards={me.hand}
+      picked={tool?.kind === 'card' ? tool.card.id : null}
+      {playable}
+      onopen={openHand}
+      oncarddown={(card, e) => startDrag(e, { kind: 'card', card })}
+    />
+  {:else}
+    <div class="no-hand"></div>
+  {/if}
+
+  <div class="dock-slot" bind:clientWidth={dockW}>
+    <Dock
+      bind:this={dock}
+      faction={FACTIONS[me.faction]}
+      tokens={me.tokens}
+      coins={me.coins}
+      year={game.year}
+      armed={tool && tool.kind !== 'card' && !tool.from ? tool.kind : null}
+      factionActionUsed={me.factionActionUsed}
+      ready={myTurn}
+      {hasMoves}
+      onfaction={() => showSheet(ME)}
+      ontokendown={(kind, e) => startDrag(e, { kind })}
+      ontokenclick={(kind, e) => clickTool(e, { kind })}
+      onpass={() => dispatch({ type: 'pass' })}
+    />
+  </div>
+</div>
+
+{#if cast}
+  {#key cast.id}
+    <div class="cast" aria-hidden="true">
+      <svg viewBox="0 0 100 170">{@html drawCard(cast.card)}</svg>
+    </div>
+  {/key}
 {/if}
 
 {#if drag?.active}
@@ -527,13 +896,26 @@
     {#if drag.tool.kind === 'card'}
       <svg viewBox="0 0 100 170" width="66" height="112">{@html drawCard(drag.tool.card)}</svg>
     {:else if drag.shipId === null}
-      <svg viewBox="0 0 48 48" width="38" height="38">
+      <svg viewBox="0 0 48 48" width="44" height="44">
         {@html drag.tool.kind === 'faction' ? FACTION_TOKEN : ACTION_TOKEN}
       </svg>
     {:else}
       <svg viewBox="-46 -40 92 80" width="80" height="70">{@html drawShip(me.faction)}</svg>
     {/if}
   </div>
+{/if}
+
+<Banner {shout} />
+
+{#if viewing !== null && me.hand.length > 0}
+  <CardViewer
+    cards={me.hand}
+    first={viewing}
+    piles={{ deck: me.deck.length, discard: me.discard.length }}
+    {useOf}
+    onuse={useCard}
+    onclose={() => (viewing = null)}
+  />
 {/if}
 
 <Dialog open={panel === 'menu'} label="Menu" onclose={() => closePanel('menu')}>
@@ -544,6 +926,10 @@
     <button onclick={() => showSheet(ME)}>Faction sheet</button>
     <button onclick={startNewGame}>New game</button>
   </div>
+  <p class="how">
+    Tap one of your ships, then a glowing tile, to sail. Hold islands to earn coins, play cards from your hand, and
+    meet objectives to score. <span class="num">3</span> points wins.
+  </p>
 </Dialog>
 
 <Dialog open={panel === 'faction'} label={nameOf(sheetPlayer)} onclose={() => closePanel('faction')}>
@@ -592,7 +978,7 @@
   {/if}
 </Dialog>
 
-<Dialog open={report !== null && !battle} label="The end of the year" onclose={() => (report = null)}>
+<Dialog open={report !== null && !battle} label="The end of the year" onclose={closeReport}>
   {#if report}
     {@const tale = report.event}
     <YearReport
@@ -601,7 +987,7 @@
       me={ME}
       final={game.result !== null}
       tileArt={tale && drawTile({ hex: tale.hex, terrain: tale.terrain }, game.map.seed)}
-      ondone={() => (report = null)}
+      ondone={closeReport}
     />
   {/if}
 </Dialog>
@@ -618,7 +1004,8 @@
 </Dialog>
 
 <Dialog open={battleOpen} label="Battle" onclose={endBattle}>
-  {#if battle}
+  <!-- Only once the dialog is up, so the first throw is not over before anyone sees it. -->
+  {#if battle && battleOpen}
     <BattleReport {battle} players={game.players} me={ME} ondone={endBattle} />
   {/if}
 </Dialog>
@@ -628,40 +1015,243 @@
   <EndPage {game} me={ME} onplayagain={startNewGame} />
 {/if}
 
+<!-- Above everything but dialogs, which the browser always puts on top. -->
+<canvas class="fx" bind:this={fxCanvas} aria-hidden="true"></canvas>
+
 <style>
   .board {
     display: contents;
   }
-  .status {
+
+  /* The top bar: score on the left, menu on the right, and what is going on beneath, or between them on wide screens. */
+  .top {
     position: absolute;
-    top: max(14px, env(safe-area-inset-top));
-    left: 64px;
-    right: 64px;
-    margin: 0;
-    font-size: 1.35rem;
-    line-height: 1.15;
-    text-align: center;
-    text-wrap: balance;
-    color: var(--sun);
-    text-shadow: 0 1px 6px var(--night), 0 0 2px var(--night);
+    top: 0;
+    left: 0;
+    right: 0;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas: 'score . menu' 'status status status';
+    align-items: center;
+    gap: 6px 10px;
+    padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left));
     pointer-events: none;
   }
-  /* Phones have no room between the counter and the menu, but plenty below them. */
-  @media (max-width: 700px) {
-    .status {
-      top: calc(max(10px, env(safe-area-inset-top)) + 60px);
-      left: 24px;
-      right: 24px;
+  .top > :global(*) {
+    pointer-events: auto;
+  }
+  .top > :global(.victory) {
+    grid-area: score;
+    justify-self: start;
+  }
+  .menu {
+    grid-area: menu;
+  }
+  .status-slot {
+    grid-area: status;
+    display: grid;
+    justify-items: center;
+    min-height: 2.1rem;
+    pointer-events: none !important;
+  }
+  .status {
+    grid-area: 1 / 1;
+    max-width: min(560px, 100%);
+    margin: 0;
+    padding: 5px 16px 6px;
+    border-radius: 18px;
+    background: #141c3acc;
+    color: var(--sun);
+    font-size: 1.15rem;
+    line-height: 1.2;
+    text-align: center;
+    text-wrap: balance;
+    box-shadow: 0 2px 10px #0d122680;
+    animation: say 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  }
+  .status.waiting {
+    color: var(--foam);
+    opacity: 0.9;
+  }
+  .status.warn {
+    background: #5a2440e6;
+    color: #ffd6cf;
+    animation:
+      say 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2),
+      shake 0.36s ease-in-out 0.05s;
+  }
+  @keyframes say {
+    from {
+      opacity: 0;
+      transform: translateY(-8px) scale(0.96);
     }
   }
-  /* Phones on their side: the map fills the height, so use the space beside it. */
-  @media (max-height: 420px) {
-    .status {
-      top: 22px;
-      left: auto;
-      right: 72px;
-      max-width: 170px;
-      text-align: right;
+  @keyframes shake {
+    25%,
+    75% {
+      translate: -5px 0;
+    }
+    50% {
+      translate: 5px 0;
+    }
+  }
+  @media (min-width: 700px) {
+    .top {
+      grid-template-areas: 'score status menu';
+      align-items: start;
+    }
+    .status-slot {
+      padding-top: 6px;
+    }
+  }
+
+  /* The bottom tray: choices for the chosen tile, the hand, and the dock. */
+  .bottom {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: grid;
+    justify-items: center;
+    pointer-events: none;
+  }
+  .bottom > :global(*) {
+    pointer-events: auto;
+  }
+  .dock-slot {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    /* The hand's cards tuck in behind the dock. */
+    margin-top: -14px;
+  }
+  .no-hand {
+    height: 22px;
+  }
+  .context {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+    max-width: calc(100vw - 20px);
+    padding: 6px;
+    border-radius: 26px;
+    background: #141c3ae6;
+    box-shadow: 0 6px 20px #0d1226b0;
+    animation: lift 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  }
+  @keyframes lift {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.95);
+    }
+  }
+  .what {
+    padding: 0 6px 0 12px;
+    color: var(--sun);
+    font-size: 1.1rem;
+  }
+  .chip {
+    min-height: 42px;
+    padding: 6px 16px;
+    border: 1px solid #ffc48a59;
+    border-radius: 21px;
+    background: #26305c;
+    color: var(--foam);
+    font: inherit;
+    font-size: 1.1rem;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      background 0.15s,
+      transform 0.12s;
+  }
+  .chip:active {
+    transform: scale(0.95);
+  }
+  .chip.on {
+    border-color: var(--sun);
+    background: var(--sun);
+    color: #3a1f3a;
+  }
+  .chip.build {
+    border-color: #ffd77a;
+  }
+  .chip.cancel {
+    width: 42px;
+    padding: 10px;
+  }
+  .chip svg {
+    display: block;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+  .chip:focus-visible {
+    outline: 2px solid var(--sun);
+    outline-offset: 2px;
+  }
+
+  /* Phones on their side: the dock runs down the left edge, and the rest moves over to make room. */
+  .sideways .dock-slot {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    margin: 0;
+  }
+  .sideways .top {
+    left: var(--dock);
+    padding-top: 6px;
+  }
+  .sideways .bottom {
+    left: var(--dock);
+  }
+  .sideways .no-hand {
+    height: 0;
+  }
+  .sideways .status {
+    font-size: 1.05rem;
+  }
+  /* The choices stand down the right edge, clear of the map. */
+  .sideways .context {
+    position: fixed;
+    top: 50%;
+    right: max(10px, env(safe-area-inset-right));
+    bottom: auto;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    max-width: 150px;
+    translate: 0 -50%;
+    border-radius: 22px;
+  }
+  .sideways .chip:not(.cancel) {
+    width: 100%;
+  }
+
+  .corner {
+    position: absolute;
+    right: max(12px, env(safe-area-inset-right));
+    display: grid;
+    justify-items: end;
+    gap: 8px;
+    pointer-events: none;
+  }
+  .corner > * {
+    pointer-events: auto;
+  }
+  /* Touch screens pinch instead. */
+  @media (pointer: coarse) {
+    .zoom {
+      display: none;
     }
   }
   .round-button {
@@ -675,6 +1265,10 @@
     color: var(--foam);
     cursor: pointer;
     touch-action: manipulation;
+    transition: transform 0.12s;
+  }
+  .round-button:active {
+    transform: scale(0.92);
   }
   .round-button:hover {
     border-color: var(--sun);
@@ -688,59 +1282,106 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  .menu {
-    position: absolute;
-    top: max(10px, env(safe-area-inset-top));
-    right: max(12px, env(safe-area-inset-right));
+  .recenter {
+    animation: lift 0.22s ease-out;
   }
-  .corner {
+
+  .motes {
     position: absolute;
-    right: max(12px, env(safe-area-inset-right));
-    bottom: max(12px, env(safe-area-inset-bottom));
-    display: grid;
-    justify-items: end;
-    gap: 8px;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
   }
-  /* Touch screens pinch instead. */
-  @media (pointer: coarse) {
-    .zoom {
-      display: none;
+  .motes span {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    animation:
+      drift 34s linear infinite,
+      shimmer 5s ease-in-out infinite alternate;
+  }
+  /* The camera is moving: the motes hold still, so every frame goes to the map. */
+  .motes.resting span {
+    animation-play-state: paused;
+  }
+  .motes span + span {
+    animation-duration: 52s, 7s;
+  }
+  @keyframes drift {
+    to {
+      transform: translateY(-100vh);
     }
   }
-  .pass {
-    display: grid;
-    justify-items: center;
-    min-width: 72px;
-    padding: 8px 12px 9px;
-    border: 1px solid #ffc48a66;
-    border-radius: 14px;
-    background: var(--panel);
-    color: var(--foam);
-    font: inherit;
-    font-size: 1.25rem;
-    line-height: 1.1;
-    cursor: pointer;
-    touch-action: manipulation;
+  @keyframes shimmer {
+    to {
+      opacity: 0.35;
+    }
   }
-  .pass span {
-    font-size: 0.95rem;
+  .vignette {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(ellipse at center, transparent 45%, #3a0f22 100%);
+    opacity: 0;
+    transition: opacity 0.8s ease;
+  }
+  .vignette.on {
     opacity: 0.85;
   }
-  .pass b {
-    font-weight: 400;
+
+  /* A played card rises, glows and is gone. */
+  .cast {
+    position: fixed;
+    left: 50%;
+    top: 42%;
+    z-index: 16;
+    width: min(150px, 36vw);
+    pointer-events: none;
+    animation: cast 0.9s cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
   }
-  .pass:hover:enabled {
-    border-color: var(--sun);
+  .cast svg {
+    display: block;
+    width: 100%;
+    border-radius: 9px;
+    box-shadow: 0 0 40px #ffc48a, 0 10px 30px #0d1226;
   }
-  .pass:disabled {
-    color: #f7e6d399;
-    border-color: #ffc48a26;
-    cursor: default;
+  @keyframes cast {
+    from {
+      transform: translate(-50%, 60vh) scale(0.5) rotate(-8deg);
+      opacity: 0;
+    }
+    40% {
+      transform: translate(-50%, -50%) scale(1) rotate(0);
+      opacity: 1;
+    }
+    70% {
+      transform: translate(-50%, -55%) scale(1.06);
+      opacity: 1;
+      filter: brightness(1.4);
+    }
+    to {
+      transform: translate(-50%, -70%) scale(1.25);
+      opacity: 0;
+      filter: brightness(2);
+    }
+  }
+
+  .fx {
+    position: fixed;
+    inset: 0;
+    z-index: 18;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
   }
   .ghost {
     position: fixed;
     top: 0;
     left: 0;
+    z-index: 17;
     pointer-events: none;
     filter: drop-shadow(0 6px 8px #0d1226c0);
   }
@@ -772,10 +1413,31 @@
     border-color: var(--sun);
     background: #303b6e;
   }
+  .how {
+    margin: 18px 0 0;
+    font-size: 1rem;
+    line-height: 1.4;
+    opacity: 0.8;
+    text-align: center;
+  }
   .round-button:focus-visible,
-  .pass:focus-visible,
   .menu-items button:focus-visible {
     outline: 2px solid var(--sun);
     outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .status,
+    .status.warn,
+    .context,
+    .recenter,
+    .cast {
+      animation: none;
+    }
+    .cast {
+      display: none;
+    }
+    .motes {
+      display: none;
+    }
   }
 </style>

@@ -5,6 +5,8 @@
   import type { Player, PlayerId } from '../engine/game';
   import { drawDie } from '../render/dice';
   import { FACTION_ART } from '../render/factions';
+  import { drawShip } from '../render/ship';
+  import { buzz } from './fx';
 
   interface Props {
     battle: Battle;
@@ -15,6 +17,8 @@
   let { battle, players, me, ondone }: Props = $props();
 
   const THROW_TIME = 1300;
+  /** The deciding throw plays out slowly, so its dice can be watched as they land. */
+  const LAST_THROW_TIME = 2100;
 
   let shown = $state(0);
   const current = $derived(battle.throws[shown]!);
@@ -22,12 +26,29 @@
   /** The outcome waits for the final dice to land. */
   let settled = $state(false);
 
+  // Each throw waits its turn. `shown` is read here so that every new throw starts its own wait: `last` alone stays
+  // false from the first throw to the one before last, and would leave the battle stuck on the second.
   $effect(() => {
+    const throwNow = shown;
     const timer = last
-      ? setTimeout(() => (settled = true), THROW_TIME / 2)
-      : setTimeout(() => shown++, THROW_TIME);
+      ? setTimeout(() => (settled = true), skipped ? 0 : LAST_THROW_TIME / 2)
+      : setTimeout(() => (shown = throwNow + 1), THROW_TIME);
     return () => clearTimeout(timer);
   });
+
+  /** Ships sunk by this throw and the ones before it. */
+  const sunkSoFar = $derived(new Set(battle.throws.slice(0, shown + 1).flatMap((t) => t.sunk)));
+  /** A side that loses a ship in this throw shudders as the dice land. */
+  const struck = (player: PlayerId) =>
+    current.rolls.some((r) => r.owner !== player && r.hit && !r.blocked);
+
+  // A buzz for each throw that lands a hit on the player.
+  $effect(() => {
+    if (!struck(me)) return;
+    const timer = setTimeout(() => buzz([30, 40, 60]), last ? 900 : 500);
+    return () => clearTimeout(timer);
+  });
+  let skipped = $state(false);
 
   const sides = $derived(
     players
@@ -46,6 +67,7 @@
   });
 
   function skip() {
+    skipped = true;
     shown = battle.throws.length - 1;
     settled = true;
   }
@@ -63,8 +85,15 @@
         {@const card = CARDS[battle.cards[player.id]!]}
         <p class="card" title={card.text}>{card.name}</p>
       {/if}
+      <div class="fleet" aria-label="{left(player.id)} of {battle.combatants.filter((s) => s.owner === player.id).length} ships afloat at the end">
+        {#each battle.combatants.filter((s) => s.owner === player.id) as ship (ship.id)}
+          <svg class="boat" class:sunk={sunkSoFar.has(ship.id)} class:slow={last && !skipped} viewBox="-50 -42 100 84" aria-hidden="true">
+            {@html drawShip(player.faction)}
+          </svg>
+        {/each}
+      </div>
       {#key shown}
-        <div class="dice">
+        <div class="dice" class:slow={last && !skipped && battle.throws.length > 1} class:struck={struck(player.id) && !skipped}>
           {#each current.rolls.filter((r) => r.owner === player.id) as roll, i (i)}
             <div class="die" class:hit={roll.hit && !roll.blocked} class:extra={roll.shipId === null}>
               <svg viewBox="0 0 48 48" role="img" aria-label="{roll.value}{roll.blocked ? ', a hit, blocked by a Safe Conduct' : roll.hit ? ', a hit' : ''}{roll.shipId === null ? ', the extra die' : ''}">
@@ -81,8 +110,8 @@
   {/each}
 </div>
 
-<p class="outcome" aria-live="polite">
-  {#if settled}{outcome}{:else}Throw <span class="num">{shown + 1}</span>{/if}
+<p class="outcome" class:settled aria-live="polite">
+  {#if settled}{outcome}{:else}Throw <span class="num">{shown + 1}</span>{#if last && battle.throws.length > 1}, the last{/if}{/if}
 </p>
 
 <button onclick={settled ? ondone : skip}>{settled ? 'Continue' : 'Skip'}</button>
@@ -148,6 +177,78 @@
   .die:nth-child(3) {
     animation-delay: 0.12s;
   }
+  /* The last throw in slow motion: the dice hang in the air before they land. */
+  .slow .die {
+    animation-duration: 1.2s;
+    animation-timing-function: cubic-bezier(0.1, 0.5, 0.2, 1.1);
+  }
+  .slow .die:nth-child(2) {
+    animation-delay: 0.18s;
+  }
+  .slow .die:nth-child(3) {
+    animation-delay: 0.36s;
+  }
+  .die.hit::after {
+    content: '';
+    position: absolute;
+    inset: -10px;
+    border-radius: 50%;
+    background: radial-gradient(#ffe7a8, #ffd27a00 65%);
+    animation: flash 0.6s ease-out 0.45s backwards;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .slow .die.hit::after {
+    animation-delay: 1.1s;
+  }
+  @keyframes flash {
+    from {
+      opacity: 1;
+      transform: scale(0.4);
+    }
+    to {
+      opacity: 0;
+      transform: scale(1.4);
+    }
+  }
+  /* A side hit this throw shudders just as the dice land. */
+  .struck {
+    animation: shudder 0.4s ease-in-out 0.5s;
+  }
+  .slow.struck {
+    animation-delay: 1.15s;
+  }
+  @keyframes shudder {
+    20%,
+    60% {
+      transform: translateX(-6px);
+    }
+    40%,
+    80% {
+      transform: translateX(6px);
+    }
+  }
+  .fleet {
+    display: flex;
+    justify-content: center;
+    gap: 2px;
+    min-height: 30px;
+  }
+  .boat {
+    width: 40px;
+    transition:
+      transform 0.9s cubic-bezier(0.5, 0, 0.8, 0.4) 0.7s,
+      opacity 0.9s ease-in 0.7s,
+      filter 0.9s 0.7s;
+  }
+  .boat.slow {
+    transition-delay: 1.4s;
+  }
+  .boat.sunk {
+    transform: translateY(12px) rotate(24deg) scale(0.8);
+    opacity: 0.25;
+    filter: grayscale(1);
+  }
   .die svg {
     display: block;
     width: 100%;
@@ -181,6 +282,16 @@
     font-size: 1.3rem;
     color: var(--sun);
   }
+  .outcome.settled {
+    font-size: 1.5rem;
+    animation: verdict 0.5s cubic-bezier(0.2, 1.4, 0.4, 1);
+  }
+  @keyframes verdict {
+    from {
+      transform: scale(1.3);
+      opacity: 0;
+    }
+  }
   button {
     width: 100%;
     padding: 12px;
@@ -200,8 +311,14 @@
     outline-offset: 2px;
   }
   @media (prefers-reduced-motion: reduce) {
-    .die {
+    .die,
+    .die.hit::after,
+    .struck,
+    .outcome.settled {
       animation: none;
+    }
+    .boat {
+      transition: none;
     }
   }
 </style>

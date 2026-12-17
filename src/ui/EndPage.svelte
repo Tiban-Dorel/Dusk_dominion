@@ -2,6 +2,8 @@
   import { FACTIONS } from '../engine/factions';
   import { victoryPoints, type Game, type PlayerId } from '../engine/game';
   import { roseWindow } from '../render/rose';
+  import { onMount } from 'svelte';
+  import { burst, centerOf } from './fx';
 
   interface Props {
     game: Game;
@@ -27,10 +29,29 @@
   });
 
   const focus = (button: HTMLButtonElement) => button.focus();
+
+  let rose: SVGSVGElement;
+  // A few bursts of gold for a win, a drift of smoke for a loss: a moment, not a fireworks show.
+  onMount(() => {
+    const timers = [0, 450, 900, 1500, 2300].map((delay, i) =>
+      setTimeout(() => {
+        const middle = centerOf(rose);
+        if (!middle) return;
+        const box = rose.getBoundingClientRect();
+        const at = {
+          x: middle.x + (i === 0 ? 0 : (Math.random() - 0.5) * box.width * 0.9),
+          y: middle.y + (i === 0 ? 0 : (Math.random() - 0.6) * box.height * 0.8),
+        };
+        if (won) burst(at, i === 0 ? 'gold' : 'spark', i === 0 ? 1.4 : 1);
+        else if (i < 3) burst(at, 'smoke', 1.2);
+      }, delay + 350),
+    );
+    return () => timers.forEach(clearTimeout);
+  });
 </script>
 
 <main class:won>
-  <svg viewBox="-110 -110 220 220" aria-hidden="true">{@html roseWindow(player.faction, won ? 'dawn' : 'night')}</svg>
+  <svg viewBox="-110 -110 220 220" aria-hidden="true" bind:this={rose}>{@html roseWindow(player.faction, won ? 'dawn' : 'night')}</svg>
   <div>
     <h1>{won ? 'Victory' : winner === null && game.result?.by === 'points' ? 'A draw' : 'Defeat'}</h1>
     <p>{story}</p>
@@ -46,6 +67,8 @@
   main {
     position: absolute;
     inset: 0;
+    /* Over the whole board and its dock; only the particles go above. */
+    z-index: 12;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -65,6 +88,22 @@
     flex: none;
     width: min(420px, 82vw, 52vh);
     filter: drop-shadow(0 12px 28px #0008);
+    animation: reveal 1.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+    /* Spun as one picture, rather than redrawn and re-shadowed on each frame. */
+    will-change: transform;
+  }
+  @keyframes reveal {
+    from {
+      transform: rotate(-40deg) scale(0.6);
+      opacity: 0;
+    }
+  }
+  h1 {
+    animation: rise 0.8s ease-out 0.4s backwards;
+  }
+  p,
+  button {
+    animation: rise 0.8s ease-out 0.8s backwards;
   }
   h1 {
     margin: 0;
@@ -115,6 +154,15 @@
   @keyframes rise {
     from {
       opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    main,
+    svg,
+    h1,
+    p,
+    button {
+      animation: none;
     }
   }
 </style>

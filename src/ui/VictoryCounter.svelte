@@ -10,6 +10,10 @@
   }
   let { players, onclick }: Props = $props();
 
+  const emblems: SVGSVGElement[] = $state([]);
+  /** A player's emblem, for particles to fly to. */
+  export const spot = (player: number): Element | undefined => emblems[player];
+
   const label = $derived(
     players.map((p) => `${FACTIONS[p.faction].name} ${victoryPoints(p)}`).join(', '),
   );
@@ -18,7 +22,7 @@
 <button class="victory" {onclick} aria-label="Victory points: {label}. Show objectives.">
   <svg class="crown" viewBox="0 0 48 48" aria-hidden="true">{@html CROWN}</svg>
   {#each players as player (player.id)}
-    <svg class="emblem" viewBox="0 0 64 64" aria-hidden="true">{@html FACTION_ART[player.faction].emblem}</svg>
+    <svg class="emblem" viewBox="0 0 64 64" aria-hidden="true" bind:this={emblems[player.id]}>{@html FACTION_ART[player.faction].emblem}</svg>
     {#key victoryPoints(player)}
       <span class="num" class:scored={victoryPoints(player) > 0}>{victoryPoints(player)}</span>
     {/key}
@@ -27,9 +31,6 @@
 
 <style>
   .victory {
-    position: absolute;
-    top: max(10px, env(safe-area-inset-top));
-    left: max(8px, env(safe-area-inset-left));
     display: flex;
     align-items: center;
     gap: 6px;
@@ -59,18 +60,19 @@
   }
   .scored {
     color: var(--sun);
-    animation: score 0.9s ease-out;
+    animation: score 0.9s cubic-bezier(0.3, 1.6, 0.5, 1);
   }
   @keyframes score {
     30% {
       transform: scale(2);
     }
   }
-  /* Keeps clear of the rail, which fills the left edge of short screens. */
-  @media (max-height: 420px) {
-    .victory {
-      left: max(84px, calc(env(safe-area-inset-left) + 76px));
-    }
+  .victory:active {
+    transform: scale(0.97);
+  }
+  .num {
+    display: inline-block;
+    min-width: 0.6em;
   }
   @media (prefers-reduced-motion: reduce) {
     .scored {

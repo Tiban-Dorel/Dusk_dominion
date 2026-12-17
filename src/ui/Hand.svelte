@@ -1,139 +1,147 @@
 <script lang="ts">
+  import { cubicOut } from 'svelte/easing';
   import { CARDS, type Card } from '../engine/cards';
   import { drawCard } from '../render/cards';
 
   interface Props {
     cards: readonly Card[];
-    open: boolean;
     /** The card picked up to be played, if any. */
     picked: number | null;
-    /** Cards left in the draw pile and in the discard pile. */
-    piles: { deck: number; discard: number };
-    onopen: () => void;
+    /** Cards that could be played right now, which glow. */
+    playable: (card: Card) => boolean;
+    onopen: (card: Card) => void;
     oncarddown: (card: Card, e: PointerEvent) => void;
-    oncardclick: (card: Card, e: MouseEvent) => void;
   }
-  let { cards, open, picked, piles, onopen, oncarddown, oncardclick }: Props = $props();
+  let { cards, picked, playable, onopen, oncarddown }: Props = $props();
 
   const middle = $derived((cards.length - 1) / 2);
+
+  /** Cards slide up from below, one after another, as if dealt. */
+  function deal(_: Element, { index }: { index: number }) {
+    return {
+      delay: 60 + index * 70,
+      duration: 380,
+      easing: cubicOut,
+      css: (t: number) => `transform: translateY(${(1 - t) * 120}%) rotate(${(1 - t) * -12}deg); opacity: ${Math.min(1, t * 2)}`,
+    };
+  }
+  /** A card leaving the hand rises and fades. */
+  function leave(_: Element) {
+    return {
+      duration: 260,
+      easing: cubicOut,
+      css: (t: number) => `transform: translateY(${(1 - t) * -60}%) scale(${1 + (1 - t) * 0.15}); opacity: ${t}`,
+    };
+  }
 </script>
 
-{#if open}
-  <p class="hint">
-    Tap a card to play it. Port and ship cards go on a glowing tile; battle cards wait for a fight.
-    <small>Draw pile <span class="num">{piles.deck}</span> · Discard <span class="num">{piles.discard}</span></small>
-  </p>
-{/if}
-<div class="hand" class:open role="group" aria-label="Your hand" style:--gaps={cards.length - 1}>
+<div class="hand" role="group" aria-label="Your hand: {cards.length} cards" style:--gaps={Math.max(cards.length - 1, 1)}>
   {#each cards as card, i (card.id)}
-    <button
-      class="card"
-      class:picked={card.id === picked}
-      style:--i={i - middle}
-      style:--drop="{(i - middle) ** 2}px"
-      aria-label="{open ? '' : 'Open your hand: '}{CARDS[card.kind].name}. {CARDS[card.kind].text}"
-      onpointerdown={(e) => oncarddown(card, e)}
-      onclick={(e) => (open ? oncardclick(card, e) : onopen())}
-    >
-      <svg viewBox="0 0 100 170" aria-hidden="true">{@html drawCard(card)}</svg>
-    </button>
+    {@const info = CARDS[card.kind]}
+    <div class="slot" style:--i={i - middle} style:--drop="{(i - middle) ** 2}px">
+      <button
+        class="card"
+        class:picked={card.id === picked}
+        class:live={playable(card)}
+        aria-label="{info.name}. {info.text} Open your hand."
+        onpointerdown={(e) => oncarddown(card, e)}
+        onclick={() => onopen(card)}
+        in:deal={{ index: i }}
+        out:leave
+      >
+        <svg viewBox="0 0 100 170" aria-hidden="true">{@html drawCard(card)}</svg>
+      </button>
+    </div>
   {/each}
 </div>
 
 <style>
   .hand {
-    --w: 76px;
-    --spread: 30px;
-    --turn: 5deg;
-    position: absolute;
-    left: 50%;
-    bottom: 0;
+    --w: 72px;
+    /* Cards squeeze together to leave room at the sides. */
+    --spread: min(44px, calc((100vw - var(--w) - 40px) / var(--gaps)));
+    --turn: 4deg;
+    position: relative;
     width: calc(var(--w) + var(--spread) * var(--gaps));
-    height: 78px;
-    transform: translateX(-50%);
+    max-width: 100%;
+    height: 66px;
+    margin: 0 auto;
     pointer-events: none;
   }
-  .hand.open {
-    --w: min(140px, 32vw, 36vh);
-    /* Big hands squeeze together to fit the screen. */
-    --spread: min(105px, 14.5vw, calc((100vw - var(--w) - 24px) / max(var(--gaps), 1)));
-    --turn: 4deg;
-    height: calc(var(--w) * 1.7 + 30px);
-  }
-  .card {
+  .slot {
     position: absolute;
-    top: 8px;
+    top: 6px;
     left: calc(50% - var(--w) / 2);
     width: var(--w);
+    transform: translate(calc(var(--i) * var(--spread)), calc(var(--drop) * 1.5)) rotate(calc(var(--i) * var(--turn)));
+    transform-origin: 50% 120%;
+    transition: transform 0.25s ease-out;
+  }
+  .card {
+    display: block;
+    width: 100%;
     padding: 0;
     border: 0;
+    border-radius: 6px;
     background: none;
-    cursor: grab;
+    cursor: pointer;
     pointer-events: auto;
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
-    transform: translate(calc(var(--i) * var(--spread)), calc(var(--drop) * 2)) rotate(calc(var(--i) * var(--turn)));
-    transform-origin: 50% 100%;
-    transition: transform 0.2s ease-out, width 0.2s ease-out, left 0.2s ease-out;
-    filter: drop-shadow(0 2px 5px #0d1226b0);
+    -webkit-tap-highlight-color: transparent;
+    /* A box shadow follows the card's rounded corners and is far cheaper than a filter. */
+    box-shadow: 0 2px 8px #0d1226c0;
+    transition:
+      translate 0.18s ease-out,
+      box-shadow 0.2s,
+      opacity 0.2s;
   }
   .card svg {
     display: block;
     width: 100%;
+    border-radius: 6px;
   }
-  .hand:not(.open):hover .card {
-    top: 2px;
+  .card.live {
+    box-shadow:
+      0 0 0 2px #ffc48acc,
+      0 0 14px #ffc48a80,
+      0 2px 8px #0d1226c0;
   }
-  .hand.open .card:hover {
-    top: -8px;
+  .card:hover,
+  .card:focus-visible {
+    translate: 0 -28%;
+  }
+  .card:active {
+    translate: 0 -18%;
   }
   .card.picked {
-    opacity: 0.35;
+    opacity: 0.3;
   }
   .card:focus-visible {
     outline: 3px solid var(--sun);
     outline-offset: 1px;
-    border-radius: 8px;
   }
-  .hint {
-    position: absolute;
-    left: 50%;
-    bottom: calc(min(140px, 32vw, 36vh) * 1.7 + 44px);
-    transform: translateX(-50%);
-    box-sizing: border-box;
-    width: max-content;
-    max-width: calc(100vw - 24px);
-    margin: 0;
-    padding: 7px 16px 8px;
-    border-radius: 18px;
-    background: var(--panel);
-    color: var(--sun);
-    font-size: 1.15rem;
-    text-align: center;
-    pointer-events: none;
-  }
-  .hint small {
-    display: block;
-    margin-top: 2px;
-    color: var(--foam);
-    font-size: 0.9rem;
-    opacity: 0.8;
-  }
-  /* Leaves room for the End button on phones. */
-  @media (max-width: 500px) {
-    .hand:not(.open) {
-      --spread: 26px;
-      left: calc(50% - 22px);
+  @media (min-width: 900px) and (min-height: 600px) {
+    .hand {
+      --w: 96px;
+      --spread: min(66px, calc((100vw - 600px) / var(--gaps)));
+      height: 92px;
+    }
+    .card:hover {
+      translate: 0 -45%;
     }
   }
-  @media (max-height: 500px) {
-    .hand:not(.open) {
-      height: 44px;
+  @media (max-height: 500px) and (orientation: landscape) {
+    .hand {
+      --w: 58px;
+      --spread: 34px;
+      height: 46px;
     }
   }
   @media (prefers-reduced-motion: reduce) {
+    .slot,
     .card {
       transition: none;
     }

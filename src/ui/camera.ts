@@ -66,3 +66,23 @@ export function clamp(camera: Camera, bounds: Bounds, view: Size): Camera {
     y: limit(camera.y, bounds.minY, bounds.maxY, view.height),
   };
 }
+
+/**
+ * Part way from one camera to another. The world point at `mid` on the screen travels in a straight line, and the
+ * scale changes by even steps of zoom, so a glide feels like one steady move.
+ */
+export function lerpCamera(from: Camera, to: Camera, t: number, mid: Point): Camera {
+  const a = toWorld(from, mid);
+  const b = toWorld(to, mid);
+  const scale = from.scale * Math.pow(to.scale / from.scale, t);
+  const world = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+  return { scale, x: mid.x - world.x * scale, y: mid.y - world.y * scale };
+}
+
+/** A camera that puts a world point in the middle of the free space, at a given scale. */
+export function centerOn(point: Point, scale: number, view: Size, insets: Insets): Camera {
+  const s = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
+  const cx = insets.left + (view.width - insets.left - insets.right) / 2;
+  const cy = insets.top + (view.height - insets.top - insets.bottom) / 2;
+  return { scale: s, x: cx - point.x * s, y: cy - point.y * s };
+}

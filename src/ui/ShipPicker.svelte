@@ -22,6 +22,8 @@
   let { faction, ships, to, placeName, max, canBuild, onsail, onbuild }: Props = $props();
 
   const limit = $derived(Math.min(max, ships.length));
+  /** Ships on one tile are alike, so the only question is how many go. */
+  const together = $derived(ships.length > 1 && new Set(ships.map((s) => `${s.hex.q},${s.hex.r}`)).size === 1);
   let chosen = $state<number[]>([]);
 
   function toggle(id: number) {
@@ -33,6 +35,21 @@
 
 <h2>{canBuild ? 'Your port' : 'Which ships sail?'}</h2>
 
+{#if together && !canBuild}
+  <p>From {placeName(ships[0]!.hex)}, to the {bearing(to, ships[0]!.hex)}. How many sail?</p>
+  <div class="counts">
+    {#each Array.from({ length: limit }, (_, i) => i + 1) as n (n)}
+      <button class="count" onclick={() => onsail(ships.slice(0, n).map((s) => s.id))}>
+        <span class="boats" aria-hidden="true">
+          {#each Array.from({ length: n }) as _, i (i)}
+            <svg viewBox="-50 -42 100 84">{@html drawShip(faction)}</svg>
+          {/each}
+        </span>
+        <span><span class="num">{n}</span> {n === 1 ? 'ship' : 'ships'}{n === ships.length ? ' (all)' : ''}</span>
+      </button>
+    {/each}
+  </div>
+{:else}
 {#if canBuild}
   <button class="row" onclick={onbuild}>
     <svg viewBox="-50 -42 100 84" aria-hidden="true">{@html drawPort(faction)}</svg>
@@ -60,6 +77,7 @@
 </ul>
 
 <button class="go" disabled={chosen.length === 0} onclick={() => onsail(chosen)}>Set sail</button>
+{/if}
 
 <style>
   h2 {
@@ -138,6 +156,30 @@
   .on .mark circle {
     fill: var(--sun);
     stroke: var(--sun);
+  }
+  .counts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    gap: 10px;
+  }
+  .count {
+    display: grid;
+    justify-items: center;
+    gap: 6px;
+    padding: 12px 8px;
+    transition: transform 0.12s;
+  }
+  .count:active {
+    transform: scale(0.96);
+  }
+  .boats {
+    display: flex;
+    justify-content: center;
+    height: 40px;
+  }
+  .boats svg {
+    width: 46px;
+    margin: 0 -8px;
   }
   .go {
     width: 100%;

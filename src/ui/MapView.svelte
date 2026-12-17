@@ -12,7 +12,7 @@
   import { ANCHORAGE, drawPort } from '../render/ship';
   import { drawTile, TILE_DEFS } from '../render/tiles';
   import { bearing } from './bearing';
-  import { clamp, fit, pan, toWorld, zoomAt, type Camera, type Insets } from './camera';
+  import { centerOn, clamp, fit, lerpCamera, pan, toWorld, zoomAt, type Camera, type Insets } from './camera';
   import { boardPatch, covers, detailPatch, placement, sharpEnough, type Patch } from './detail';
   import ShipSprite from './ShipSprite.svelte';
 
@@ -29,6 +29,10 @@
     targets: readonly Hex[];
     /** Whether the player can drag their ships now. */
     canGrab: boolean;
+    /** Whether a token is picked up, so a touch anywhere on a ship's tile takes the ship rather than panning. */
+    armed: boolean;
+    /** Where ships are about to fight, marked until the battle is over. */
+    battleAt: Hex | null;
     /** The tile under whatever is being dragged. */
     hovered: Tile | null;
     /** The ship being dragged, drawn faded. */
@@ -38,10 +42,14 @@
     onshipgrab: (ship: Ship, e: PointerEvent) => void;
     /** A destination chosen with the keyboard. */
     ontargetkey: (tile: Tile) => void;
+    /** True while the player has panned or zoomed away from the whole map. */
+    zoomed?: boolean;
+    /** True while a finger, mouse or glide is moving the camera, so decoration elsewhere can rest. */
+    moving?: boolean;
   }
   let {
-    map, ports, ships, me, factionOf, insets, selected, targets, canGrab, hovered, grabbedShip, ontap, onshipgrab,
-    ontargetkey,
+    map, ports, ships, me, factionOf, insets, selected, targets, canGrab, armed, battleAt, hovered, grabbedShip, ontap,
+    onshipgrab, ontargetkey, zoomed = $bindable(false), moving = $bindable(false),
   }: Props = $props();
 
   /** Finger or mouse travel, in pixels, that turns a tap into a drag. */
@@ -58,6 +66,11 @@
   const OUTLINE = hexPath(HEX_SIZE - 3, 7);
   /** Quiet time, in milliseconds, after a pan or zoom before a sharp close-up is painted. */
   const SETTLE_MS = 140;
+  /**
+   * How near a ship, in screen pixels, a touch must start to pick it up when no token is armed. Farther off, the
+   * touch pans the map as usual.
+   */
+  const GRAB_REACH_PX = 30;
 
   let width = $state(0);
   let height = $state(0);
@@ -67,6 +80,9 @@
   const bounds = $derived(boundsOf(map.tiles.map((t) => t.hex)));
   const view = $derived({ width, height });
   const camera = $derived(moved ? clamp(moved, bounds, view) : fit(bounds, view, insets));
+  $effect(() => {
+    zoomed = moved !== null;
+  });
   const byKey = $derived(new Map(map.tiles.map((t) => [hexKey(t.hex), t])));
   const drawn = $derived(
     map.tiles.map((t) => ({ key: hexKey(t.hex), at: hexToPoint(t.hex), art: drawTile(t, map.seed) })),
@@ -184,12 +200,85 @@
     }),
   );
 
+  const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+  let tween = 0;
+
+  /** Moves the camera smoothly. null glides back to the whole map. */
+  export function glide(target: Camera | null, ms = 600): Promise<void> {
+    cancelAnimationFrame(tween);
+    tween = 0;
+    const from = camera;
+    const to = target ? clamp(target, bounds, view) : fitted;
+    if (ms <= 0 || reducedMotion() || width === 0) {
+      moved = target;
+      return Promise.resolve();
+    }
+    const start = performance.now();
+    const mid = { x: width / 2, y: height / 2 };
+    moving = true;
+    return new Promise((resolve) => {
+      const step = (now: number) => {
+        const t = Math.min(1, (now - start) / ms);
+        moved = lerpCamera(from, to, ease(t), mid);
+        if (t < 1) {
+          tween = requestAnimationFrame(step);
+        } else {
+          tween = 0;
+          moved = target;
+          moving = pointers.size > 0;
+          resolve();
+        }
+      };
+      tween = requestAnimationFrame(step);
+    });
+  }
+
+  /** A touch or wheel takes the camera back from any glide. */
+  function stopGlide() {
+    if (!tween) return;
+    cancelAnimationFrame(tween);
+    tween = 0;
+    moving = pointers.size > 0;
+  }
+
   export function zoom(factor: number) {
-    moved = zoomAt(camera, { x: width / 2, y: height / 2 }, factor);
+    glide(zoomAt(camera, { x: width / 2, y: height / 2 }, factor), 220);
   }
   export function recenter() {
-    moved = null;
+    glide(null, 450);
   }
+  /** Glides in on a tile, and gives back where the camera was so it can return. */
+  export function focus(hex: Hex, zoomBy = 1.7): Camera | null {
+    const before = moved;
+    const scale = Math.max(camera.scale, fitted.scale * zoomBy);
+    glide(centerOn(hexToPoint(hex), scale, view, insets), 700);
+    return before;
+  }
+
+  /** Where a tile's middle is on the page. */
+  export function screenOf(hex: Hex): Point | null {
+    if (!host || width === 0) return null;
+    const box = host.getBoundingClientRect();
+    const at = hexToPoint(hex);
+    return { x: box.left + camera.x + at.x * camera.scale, y: box.top + camera.y + at.y * camera.scale };
+  }
+
+  /** Where ships float on a tile, on the page: lower down on islands and in port. */
+  export function shipPoint(hex: Hex): Point | null {
+    const middle = screenOf(hex);
+    if (!middle) return null;
+    const key = hexKey(hex);
+    const inPort = ports.some((p) => hexKey(p.hex) === key);
+    const anchor = inPort ? { x: 0, y: MOORING } : ANCHORAGE[byKey.get(key)?.terrain ?? 'sea'];
+    return { x: middle.x + anchor.x * camera.scale, y: middle.y + anchor.y * camera.scale };
+  }
+
+  /**
+   * Target rings are drawn thicker when the map is small on screen, so they never vanish on a phone. Only the rings
+   * read this, so a pan with none lit costs nothing extra.
+   */
+  const ring = $derived(Math.max(5, 2.6 / camera.scale));
 
   /** The tile under a point on the page, or null if the HUD or empty space is there. */
   export function tileAt(clientX: number, clientY: number): Tile | null {
@@ -212,9 +301,11 @@
 
   function onpointerdown(e: PointerEvent) {
     if (e.button !== 0) return;
+    stopGlide();
     if (canGrab && pointers.size === 0) {
       const tile = pick(e);
-      const ship = tile && shipNear(toWorld(camera, local(e)), tile, me);
+      const reach = armed ? Infinity : GRAB_REACH_PX / camera.scale;
+      const ship = tile && shipNear(toWorld(camera, local(e)), tile, me, reach);
       if (ship) return onshipgrab(ship, e);
     }
     if (pointers.size === 0) {
@@ -225,6 +316,7 @@
     }
     pointers.set(e.pointerId, local(e));
     host.setPointerCapture(e.pointerId);
+    moving = true;
   }
 
   function onpointermove(e: PointerEvent) {
@@ -248,19 +340,25 @@
 
   function onpointerup(e: PointerEvent) {
     if (!pointers.delete(e.pointerId)) return;
+    moving = pointers.size > 0 || tween !== 0;
     if (pointers.size > 0 || multiTouch || travel > TAP_SLOP) return;
     const tile = pick(e);
     ontap(tile, tile && shipNear(toWorld(camera, local(e)), tile));
   }
 
-  /** The whole tile counts as a tap on its ship, since ships are tiny on a phone. */
-  function shipNear(point: Point, tile: Tile, owner?: PlayerId): Ship | null {
+  /**
+   * The ship on a tile nearest a point. By default the whole tile counts as a tap on its ship, since ships are tiny
+   * on a phone; `reach`, in world units, can ask for a closer touch.
+   */
+  function shipNear(point: Point, tile: Tile, owner?: PlayerId, reach = Infinity): Ship | null {
     const distance = (at: Point) => Math.hypot(at.x - point.x, at.y - point.y);
     const here = fleet.filter(
       (f) => hexKey(f.ship.hex) === hexKey(tile.hex) && (owner === undefined || f.ship.owner === owner),
     );
     here.sort((a, b) => distance(a.at) - distance(b.at));
-    return here[0]?.ship ?? null;
+    const nearest = here[0];
+    // The ship's middle sits above its anchor point, where the hull is.
+    return nearest && distance({ x: nearest.at.x, y: nearest.at.y - 10 }) <= reach ? nearest.ship : null;
   }
 
   function targetLabel(tile: Tile): string {
@@ -274,6 +372,7 @@
 
   function onwheel(e: WheelEvent) {
     e.preventDefault();
+    stopGlide();
     const pixels = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 33 : e.deltaY;
     moved = zoomAt(camera, local(e), Math.exp(-pixels * (e.ctrlKey ? 0.01 : 0.0015)));
   }
@@ -310,7 +409,10 @@
   {onpointerdown}
   {onpointermove}
   {onpointerup}
-  onpointercancel={(e) => pointers.delete(e.pointerId)}
+  onpointercancel={(e) => {
+    pointers.delete(e.pointerId);
+    moving = pointers.size > 0 || tween !== 0;
+  }}
   {onwheel}
   {onkeydown}
 >
@@ -350,20 +452,24 @@
           <g transform="translate({at.x} {at.y - PORT_RISE})" aria-hidden="true">{@html drawPort(factionOf(port.owner))}</g>
         {/each}
         {#if selectedAt}
-          <path
-            d={OUTLINE}
-            transform="translate({selectedAt.x} {selectedAt.y})"
-            fill={PALETTE.sun}
-            fill-opacity=".1"
-            stroke={PALETTE.sun}
-            stroke-width="4"
-          />
+          {#key selectedAt}
+            <g transform="translate({selectedAt.x} {selectedAt.y})">
+              <path class="selected" d={OUTLINE} fill={PALETTE.sun} fill-opacity=".12" stroke={PALETTE.sun} stroke-width="5" />
+            </g>
+          {/key}
+        {/if}
+        {#if battleAt}
+          {@const at = hexToPoint(battleAt)}
+          <g transform="translate({at.x} {at.y})" aria-hidden="true">
+            <path class="battle" d={OUTLINE} />
+          </g>
         {/if}
         {#each targetTiles as tile (hexKey(tile.hex))}
           {@const at = hexToPoint(tile.hex)}
           <path
             class="target"
             class:hovered={tile === hovered}
+            style:--ring="{ring}px"
             d={OUTLINE}
             transform="translate({at.x} {at.y})"
             role="button"
@@ -421,20 +527,60 @@
   .board.shown {
     opacity: 1;
   }
+  /* Destinations: a dashed ring that drifts slowly round, so they read as 'go here' at a glance. */
   .target {
     fill: var(--sun);
-    fill-opacity: 0.16;
+    fill-opacity: 0.18;
     stroke: var(--sun);
-    stroke-width: 4;
+    stroke-width: var(--ring, 5px);
     stroke-dasharray: 14 9;
     stroke-linecap: round;
     outline: none;
     cursor: pointer;
+    animation: march 1.6s linear infinite;
+  }
+  @keyframes march {
+    to {
+      stroke-dashoffset: -46;
+    }
   }
   .target.hovered,
   .target:focus-visible {
-    fill-opacity: 0.42;
-    stroke-width: 7;
+    fill-opacity: 0.45;
+    stroke-width: calc(var(--ring, 5px) * 1.6);
     stroke-dasharray: none;
+  }
+  .selected {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: pop 0.28s cubic-bezier(0.3, 1.6, 0.5, 1);
+  }
+  @keyframes pop {
+    from {
+      transform: scale(1.12);
+      opacity: 0;
+    }
+  }
+  .battle {
+    fill: #ff6b5e;
+    fill-opacity: 0.18;
+    stroke: #ff6b5e;
+    stroke-width: 7;
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: alarm 0.9s ease-in-out infinite alternate;
+  }
+  @keyframes alarm {
+    to {
+      fill-opacity: 0.38;
+      transform: scale(1.05);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .target,
+    .selected,
+    .battle {
+      animation: none;
+    }
   }
 </style>

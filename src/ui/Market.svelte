@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { flip } from 'svelte/animate';
+  import { scale } from 'svelte/transition';
   import { CARDS, type Card } from '../engine/cards';
   import { drawCard } from '../render/cards';
   import { COIN_ICON } from '../render/icons';
@@ -28,13 +30,13 @@
 
 <div class="purse">
   <svg viewBox="0 0 48 48" aria-hidden="true">{@html COIN_ICON}</svg>
-  <span>You have <span class="num">{coins}</span> {coins === 1 ? 'coin' : 'coins'}</span>
+  <span>You have {#key coins}<span class="num spent">{coins}</span>{/key} {coins === 1 ? 'coin' : 'coins'}</span>
 </div>
 
 <ul class="row" aria-label="Cards for sale">
   {#each cards as card (card.id)}
     {@const cost = CARDS[card.kind].cost}
-    <li>
+    <li animate:flip={{ duration: 260 }} out:scale={{ duration: 220, start: 1.25, opacity: 0 }}>
       <button
         class="card"
         class:chosen={card === chosen}
@@ -125,6 +127,17 @@
   .card.chosen {
     outline: 3px solid var(--sun);
     outline-offset: 2px;
+    transform: translateY(-4px);
+  }
+  .spent {
+    display: inline-block;
+    color: #ffd77a;
+    animation: bump 0.5s cubic-bezier(0.3, 1.8, 0.5, 1);
+  }
+  @keyframes bump {
+    from {
+      transform: scale(1.6);
+    }
   }
   .card.dear svg {
     filter: saturate(0.5) brightness(0.7);
@@ -169,6 +182,14 @@
   button.buy:enabled {
     background: var(--sun);
     color: #3a1f3a;
+  }
+  button.buy:active:enabled,
+  button.done:active {
+    transform: scale(0.97);
+  }
+  button.buy,
+  button.done {
+    transition: transform 0.12s;
   }
   button.buy:disabled {
     opacity: 0.6;
