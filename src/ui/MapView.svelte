@@ -1,10 +1,11 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { fade } from 'svelte/transition';
   import type { FactionId } from '../engine/factions';
   import type { PlayerId, Port, Ship } from '../engine/game';
   import { CENTER, hexDistance, hexKey, type Hex } from '../engine/hex';
   import { ISLANDS, TERRAIN_NAMES, type GameMap, type Tile } from '../engine/map';
-  import { COIN_ICON, CROWN } from '../render/icons';
+  import { ACTION_TOKEN, COIN_ICON, CROWN } from '../render/icons';
   import { boundsOf, HEX_HEIGHT, HEX_SIZE, hexToPoint, pointToHex, type Point } from '../render/layout';
   import { PALETTE } from '../render/palette';
   import { discard, loadSvg, paint, release } from '../render/raster';
@@ -46,10 +47,12 @@
     zoomed?: boolean;
     /** True while a finger, mouse or glide is moving the camera, so decoration elsewhere can rest. */
     moving?: boolean;
+    /** True once the board's glass is painted and the map can be seen. */
+    ready?: boolean;
   }
   let {
     map, ports, ships, me, factionOf, insets, selected, targets, canGrab, armed, battleAt, hovered, grabbedShip, ontap,
-    onshipgrab, ontargetkey, zoomed = $bindable(false), moving = $bindable(false),
+    onshipgrab, ontargetkey, zoomed = $bindable(false), moving = $bindable(false), ready = $bindable(false),
   }: Props = $props();
 
   /** Finger or mouse travel, in pixels, that turns a tap into a drag. */
@@ -82,6 +85,9 @@
   const camera = $derived(moved ? clamp(moved, bounds, view) : fit(bounds, view, insets));
   $effect(() => {
     zoomed = moved !== null;
+  });
+  $effect(() => {
+    ready = board !== null;
   });
   const byKey = $derived(new Map(map.tiles.map((t) => [hexKey(t.hex), t])));
   const drawn = $derived(
@@ -434,7 +440,8 @@
     style:transform={detail && placement(detail, camera)}
     aria-hidden="true"
   ></canvas>
-  <svg {width} {height}>
+  <!-- Ships and ports wait for the sea, rather than floating over nothing while it paints. -->
+  <svg {width} {height} class="pieces" class:shown={board}>
     <defs>{@html TILE_DEFS}</defs>
     {#if width > 0}
       <g transform="translate({camera.x} {camera.y}) scale({camera.scale})">
@@ -488,6 +495,13 @@
       </g>
     {/if}
   </svg>
+  <!-- The glass takes a moment to paint; a turning ship's wheel holds its place until it does. -->
+  {#if !board}
+    <div class="loading" role="status" out:fade={{ duration: 350 }}>
+      <svg class="wheel" viewBox="0 0 48 48" aria-hidden="true">{@html ACTION_TOKEN}</svg>
+      <p>Charting the sea…</p>
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -523,6 +537,53 @@
   .board {
     opacity: 0;
     transition: opacity 0.35s;
+  }
+  .pieces {
+    opacity: 0;
+    transition: opacity 0.35s;
+  }
+  .pieces.shown {
+    opacity: 1;
+  }
+  .loading {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 14px;
+    pointer-events: none;
+    color: var(--foam);
+    /* Brief loads show nothing at all, rather than a flash of the wheel. */
+    animation: appear 0.3s ease-out 0.15s backwards;
+  }
+  .wheel {
+    width: 64px;
+    height: 64px;
+    filter: drop-shadow(0 0 14px #ffc48a66);
+    animation: turn 1.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+    will-change: transform;
+  }
+  .loading p {
+    margin: 0;
+    font-size: 1.15rem;
+    opacity: 0.85;
+  }
+  @keyframes turn {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .wheel {
+      animation-duration: 4s;
+      animation-timing-function: linear;
+    }
   }
   .board.shown {
     opacity: 1;

@@ -135,6 +135,8 @@
   let counter: VictoryCounter;
   let zoomed = $state(false);
   let mapMoving = $state(false);
+  /** False while the map is still being painted, behind its loading wheel. */
+  let mapReady = $state(false);
 
   const isMyPort = (hex: Hex) => portsOf(game, ME).some((p) => sameHex(p, hex));
   const myShipsAt = (hex: Hex) => game.ships.filter((s) => s.owner === ME && sameHex(s.hex, hex));
@@ -274,7 +276,8 @@
   /** The new year is announced as it begins; after that the dock's glow says whose turn it is. */
   let yearShown = 0;
   $effect(() => {
-    const sailing = game.phase === 'sail' && !busy && !game.result && !game.standoff;
+    // Waits for the map, so the words do not sit on top of its loading wheel.
+    const sailing = mapReady && game.phase === 'sail' && !busy && !game.result && !game.standoff;
     const year = game.year;
     if (!sailing || year === yearShown) return;
     yearShown = year;
@@ -768,6 +771,7 @@
     bind:this={view}
     bind:zoomed
     bind:moving={mapMoving}
+    bind:ready={mapReady}
     map={game.map}
     ports={game.ports}
     ships={shipsShown}
