@@ -32,7 +32,7 @@
       {#each inBranch(branch) as id (id)}
         {@const tech = TECHS[id]}
         {@const s = state(id)}
-        {@const why = problem?.(id) ?? 'Studied at sea, on your turn.'}
+        {@const why = problem ? problem(id) : 'Studied at sea, on your turn.'}
         <div class="node {s}">
           <div class="title">
             <span class="name">{tech.name}</span>
