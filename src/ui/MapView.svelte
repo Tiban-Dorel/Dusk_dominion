@@ -138,6 +138,8 @@
   let detailFresh = 0;
   let boardJob = 0;
   let detailJob = 0;
+  /** True between the board canvas losing its context and the browser restoring it; nothing paints meanwhile. */
+  let contextGone = false;
   /** Past 3, extra pixels are invisible and cost memory. */
   const pixelRatio = () => Math.min(3, window.devicePixelRatio || 1);
   const fitted = $derived(fit(bounds, view, insets));
@@ -158,7 +160,7 @@
   // The board: painted for each new map, and again if the window grows enough to blur it.
   $effect(() => {
     const canvas = boardCanvas;
-    if (!canvas || width === 0) return;
+    if (!canvas || width === 0 || contextGone) return;
     const seed = map.seed;
     const round = fresh;
     const want = boardPatch(bounds, fitted.scale, pixelRatio());
@@ -188,7 +190,7 @@
     const cam = camera;
     const size = view;
     const round = fresh;
-    if (!canvas || !base) return;
+    if (!canvas || !base || contextGone) return;
     const ratio = pixelRatio();
     if (sharpEnough(base, cam, ratio)) {
       detailJob++;
@@ -260,18 +262,38 @@
     const shown = (e: PageTransitionEvent) => {
       if (e.persisted) back();
     };
-    const lost = () => repaint(true);
+    /*
+     * A lost context is one the browser took back, usually for want of memory on a phone. Painting into it again
+     * at once would only ask for that memory again, and the browser may answer by losing it once more, or by
+     * reloading the whole page, over and over. So wait: the wheel shows until the browser gives the canvas back.
+     */
+    const lost = () => {
+      contextGone = true;
+      board = null;
+      detail = null;
+      // Stops any paint already on its way into the lost canvas.
+      boardJob++;
+      detailJob++;
+    };
+    const restored = () => {
+      if (!contextGone) return;
+      contextGone = false;
+      repaint(true);
+    };
+    const detailRestored = () => {
+      if (!contextGone) repaint(false);
+    };
     document.addEventListener('visibilitychange', back);
     window.addEventListener('pageshow', shown);
     canvas.addEventListener('contextlost', lost);
-    canvas.addEventListener('contextrestored', lost);
-    close?.addEventListener('contextrestored', lost);
+    canvas.addEventListener('contextrestored', restored);
+    close?.addEventListener('contextrestored', detailRestored);
     return () => {
       document.removeEventListener('visibilitychange', back);
       window.removeEventListener('pageshow', shown);
       canvas.removeEventListener('contextlost', lost);
-      canvas.removeEventListener('contextrestored', lost);
-      close?.removeEventListener('contextrestored', lost);
+      canvas.removeEventListener('contextrestored', restored);
+      close?.removeEventListener('contextrestored', detailRestored);
     };
   });
 
