@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { hexDisc, hexDistance, hexNeighbors } from './hex';
-import { FEATURES, generateMap } from './map';
+import { CENTER, hexDisc, hexDistance, hexKey, hexNeighbors } from './hex';
+import { FEATURES, generateMap, growMap, ISLANDS, isRisen } from './map';
 
 describe('hex', () => {
   it('fills a disc', () => {
@@ -29,5 +29,18 @@ describe('generateMap', () => {
   it('survives a JSON round trip', () => {
     const map = generateMap(7);
     expect(JSON.parse(JSON.stringify(map))).toEqual(map);
+  });
+});
+
+describe('the risen ring', () => {
+  it('adds one ring of tiles around the edge, the same for the same seed, with islands among them', () => {
+    const map = generateMap(7);
+    const grown = growMap(map);
+    expect(grown.radius).toBe(map.radius + 1);
+    const ring = grown.tiles.slice(map.tiles.length);
+    expect(ring.every((t) => hexDistance(t.hex, CENTER) === grown.radius && isRisen(t.hex))).toBe(true);
+    expect(new Set(grown.tiles.map((t) => hexKey(t.hex))).size).toBe(grown.tiles.length);
+    expect(ring.filter((t) => ISLANDS.has(t.terrain)).length).toBeGreaterThanOrEqual(4);
+    expect(growMap(generateMap(7))).toEqual(grown);
   });
 });

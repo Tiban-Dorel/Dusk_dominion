@@ -1,14 +1,14 @@
 import { fight, NO_EDGE, type Battle, type Edge, type Unit } from './battle';
 import { CARDS, marketDeck, starterKinds, type Card, type CardKind } from './cards';
 import {
-  BOUNTY_CAP, BROKEN_WARD_DOOM, DEEP, DOOM_MAX, DROWNED_CAP, HORROR_CAP, HORRORS, intentOf, OMEN_IDS, OMENS,
-  riseHex, SHRINE_GROUNDS, singers, sleeperHp, stirringsFor, WARD_YEARS, type HorrorKind, type OmenId,
+  BOUNTY_CAP, BROKEN_WARD_DOOM, DEEP, DOOM_MAX, DREADS, DROWNED_CAP, horrorCap, HORRORS, intentOf, OMEN_IDS, OMENS,
+  riseHex, SHRINE_GROUNDS, singers, sleeperHp, stirringsFor, WARD_YEARS, type DreadId, type HorrorKind, type OmenId,
 } from './deep';
 import { TALES, type EventRecord } from './events';
 import { FACTIONS, type FactionId, type Tokens } from './factions';
 import { CENTER, hexDistance, hexKey, hexNeighbors, type Hex } from './hex';
-import { generateMap, ISLANDS, worthOf, type GameMap, type Worth } from './map';
-import { OBJECTIVE_IDS, OBJECTIVES, type Board, type ObjectiveId } from './objectives';
+import { generateMap, growMap, ISLANDS, worthOf, type GameMap, type Worth } from './map';
+import { OBJECTIVE_IDS, OBJECTIVES, RISEN_WARDS, type Board, type ObjectiveId } from './objectives';
 import { createRng, hashSeed, type Rng } from './rng';
 import { BASE_BUILD_COST, BASE_HAND, statsOf, type Stats } from './stats';
 import { TECH_IDS, TECHS, type TechId } from './tech';
@@ -142,6 +142,10 @@ export interface Mythos {
   readonly launched: number;
   /** True in the year the Sleeper wakes. */
   readonly awoke: boolean;
+  /** Despair that doom brought this year, as it reached marks on the track, and what each did. */
+  readonly dreads: readonly { readonly id: DreadId; readonly outcome: string }[];
+  /** What earlier despair did this year, in sentences. */
+  readonly tolls: readonly string[];
 }
 
 /** What happened when a year ended, for the screen to tell. */
@@ -189,6 +193,8 @@ export interface DeepState {
   readonly omens: readonly OmenId[];
   /** True once the Sleeper has woken: the year that follows is the last. */
   readonly awake: boolean;
+  /** How many marks of the doom track have brought their despair: see `DREADS`. They never go away. */
+  readonly dread: number;
   /** The moves of the Deep's last action. */
   readonly deeds: readonly Deed[];
 }
@@ -239,28 +245,28 @@ export interface Game {
   readonly result: Result | null;
 }
 
+/*
+ * Troops go ashore by themselves when their ships come to an island, and fight the Drowned if they hold it. Ships that
+ * sail from an island can take the player's troops there along (`carry`), as many as there is room for aboard.
+ */
 export type Action =
   /** Any number of ships sail to one tile in reach, for one action token. */
-  | { readonly type: 'move'; readonly shipIds: readonly number[]; readonly to: Hex }
+  | { readonly type: 'move'; readonly shipIds: readonly number[]; readonly to: Hex; readonly carry?: boolean }
   /**
    * The faction's special action, for one action token: a ship's special move (`shipId`, `to`), plating for a ship
    * on `to`, or a card (`pickId`) back from the discard pile.
    */
-  | { readonly type: 'faction'; readonly shipId?: number; readonly to?: Hex; readonly pickId?: number }
+  | { readonly type: 'faction'; readonly shipId?: number; readonly to?: Hex; readonly pickId?: number; readonly carry?: boolean }
   /**
    * New ships and troops in one of the player's ports, for one action token. Troops go aboard the ships there, new ones
    * included. Paid for by spending islands for their coins (`exhaust`), and coins from the purse for the rest.
    */
   | { readonly type: 'build'; readonly at: Hex; readonly ships: number; readonly troops: number; readonly exhaust: readonly Hex[] }
-  /** Every troop aboard the player's ships on an island goes ashore, for one action token. */
-  | { readonly type: 'land'; readonly at: Hex }
-  /** The player's garrison on an island boards their ships there, as many as fit, for one action token. */
-  | { readonly type: 'embark'; readonly at: Hex }
   /**
    * Plays a 'turn' card, on a tile if it needs one, moving a ship if it sails one, and picking a card if it takes or
    * burns one. Free: the turn goes on.
    */
-  | { readonly type: 'card'; readonly cardId: number; readonly at?: Hex; readonly shipId?: number; readonly pickId?: number }
+  | { readonly type: 'card'; readonly cardId: number; readonly at?: Hex; readonly shipId?: number; readonly pickId?: number; readonly carry?: boolean }
   /** A battle card, or none, for the battle about to be fought. */
   | { readonly type: 'pledge'; readonly cardId: number | null }
   /** Sits out the rest of the year. */
@@ -369,6 +375,7 @@ export function newGame(seed: number, faction: FactionId = 'lantern'): Game {
       queue: [],
       omens: createRng(hashSeed(seed, 0x0e1)).shuffle(OMEN_IDS),
       awake: false,
+      dread: 0,
       deeds: [],
     },
     standoff: null,
@@ -613,21 +620,19 @@ export function buildSites(game: Game): Hex[] {
 /** How many more troops a ship could take aboard. */
 export const roomAboard = (game: Game, ship: Ship): number => stats(game.players[ship.owner]!).hold - ship.troops;
 
-/** Islands where the active player could land troops now: their ships there carry some, and no rival ship is there. */
-export function landSites(game: Game): Hex[] {
-  const player = canSpend(game);
-  if (!player) return [];
-  const tiles = unique(game.ships.filter((s) => s.owner === player.id && s.troops > 0).map((s) => s.hex));
-  return tiles.filter((hex) => isIslandAt(game.map, hex) && shipsAt(game, hex).every((s) => s.owner === player.id));
-}
-
-/** Islands where the active player's garrison could board their ships now. */
-export function embarkSites(game: Game): Hex[] {
-  const player = canSpend(game);
-  if (!player) return [];
-  return game.garrisons
-    .filter((g) => g.owner === player.id && shipsAt(game, g.hex, player.id).some((s) => roomAboard(game, s) > 0))
-    .map((g) => g.hex);
+/**
+ * How many of their troops ashore the active player's ships could take along if they sailed now: the garrisons on the
+ * islands they leave, as far as there is room aboard them.
+ */
+export function carriable(game: Game, shipIds: readonly number[]): number {
+  const me = game.active;
+  const leaving = game.ships.filter((s) => s.owner === me && shipIds.includes(s.id));
+  return unique(leaving.map((s) => s.hex)).reduce((n, hex) => {
+    const garrison = garrisonAt(game, hex);
+    if (garrison?.owner !== me) return n;
+    const room = leaving.filter((s) => sameHex(s.hex, hex)).reduce((r, s) => r + roomAboard(game, s), 0);
+    return n + Math.min(room, garrison.count);
+  }, 0);
 }
 
 /** Tiles where Brass Plating could plate a ship of the active player now. */
@@ -701,7 +706,9 @@ export function cardRoutes(game: Game, player: PlayerId, card: Card): Route[] {
   const ports = portsOf(game, player);
   const open = game.map.tiles.map((t) => t.hex).filter((hex) => roomAt(game, hex, player) > 0);
   const fits = (from: Hex, to: Hex) =>
-    sail === 'gate' ? ports.some((p) => hexDistance(p, to) <= 1) && !sameHex(from, to) : hexDistance(from, to) >= 1 && hexDistance(from, to) <= 2;
+    sail === 'gate'
+      ? ports.some((p) => hexDistance(p, to) <= 1) && !sameHex(from, to)
+      : hexDistance(from, to) >= 1 && hexDistance(from, to) <= (sail === 'breeze' ? 1 : 2);
   return game.ships
     .filter((s) => s.owner === player)
     .flatMap((ship) => open.filter((to) => fits(ship.hex, to)).map((to) => ({ shipId: ship.id, to })));
@@ -788,6 +795,7 @@ export function isLegal(game: Game, action: Action): boolean {
     const card = game.market.find((c) => c.id === action.cardId);
     return !!card && Array.isArray(action.exhaust) && paymentProblem(game, player.id, action.exhaust, CARDS[card.kind].cost, 'mana') === null;
   }
+  if ('carry' in action && action.carry !== undefined && typeof action.carry !== 'boolean') return false;
   switch (action.type) {
     case 'move': {
       const { shipIds, to } = action;
@@ -818,10 +826,6 @@ export function isLegal(game: Game, action: Action): boolean {
       if (buildProblem(game, at, ships, troops) !== null || !Array.isArray(exhaust)) return false;
       return paymentProblem(game, player.id, exhaust, buildCost(player, ships, troops), 'coin') === null;
     }
-    case 'land':
-      return includesHex(landSites(game), action.at);
-    case 'embark':
-      return includesHex(embarkSites(game), action.at);
     case 'card': {
       const card = player.hand.find((c) => c.id === action.cardId);
       if (!card || player.passed || !atSea(game)) return false;
@@ -876,13 +880,17 @@ export function applyAction(before: Game, action: Action): Game {
   const me = game.active;
   const spend = (p: Player): Player => ({ ...p, tokens: { ...p.tokens, action: p.tokens.action - 1 } });
   switch (action.type) {
-    case 'move':
-      return arrive(sail(updatePlayer(game, me, spend), action.shipIds, action.to), action.to, true);
+    case 'move': {
+      const spent = updatePlayer(game, me, spend);
+      const boarded = action.carry ? takeAlong(spent, action.shipIds) : spent;
+      return arrive(sail(boarded, action.shipIds, action.to), action.to, true);
+    }
     case 'faction': {
       const special = FACTIONS[game.players[me]!.faction].action;
       const used = updatePlayer(game, me, (p) => ({ ...spend(p), factionActionUsed: true }));
       if (special.kind === 'sail') {
-        const moved = sail(used, [action.shipId!], action.to!);
+        const boarded = action.carry ? takeAlong(used, [action.shipId!]) : used;
+        const moved = sail(boarded, [action.shipId!], action.to!);
         return arrive(gain(moved, me, special.levy), action.to!, true);
       }
       if (special.kind === 'refit') {
@@ -901,16 +909,6 @@ export function applyAction(before: Game, action: Action): Game {
       for (let i = 0; i < ships; i++) built = launch(built, me, at);
       built = board(built, me, shipsAt(built, at, me), troops);
       return arrive(built, at, true);
-    }
-    case 'land':
-      return land(updatePlayer(game, me, spend), action.at);
-    case 'embark': {
-      const spent = updatePlayer(game, me, spend);
-      const garrison = garrisonAt(spent, action.at)!;
-      const before = totalTroops(spent, action.at, me);
-      const boarded = board(spent, me, shipsAt(spent, action.at, me), garrison.count);
-      const moved = totalTroops(boarded, action.at, me) - before;
-      return endTurn(setGarrison(boarded, action.at, me, garrison.count - moved));
     }
     case 'card':
       return playCard(game, action);
@@ -963,6 +961,20 @@ function board(game: Game, owner: PlayerId, ships: readonly Ship[], count: numbe
   return { ...game, ships: game.ships.map((s) => (added.has(s.id) ? { ...s, troops: s.troops + added.get(s.id)! } : s)) };
 }
 
+/** The garrisons on the islands these ships leave go aboard them, as many as fit. */
+function takeAlong(game: Game, shipIds: readonly number[]): Game {
+  const me = game.active;
+  let next = game;
+  for (const hex of unique(game.ships.filter((s) => s.owner === me && shipIds.includes(s.id)).map((s) => s.hex))) {
+    const garrison = garrisonAt(next, hex);
+    if (garrison?.owner !== me) continue;
+    const before = totalTroops(next, hex, me);
+    next = board(next, me, next.ships.filter((s) => shipIds.includes(s.id) && sameHex(s.hex, hex)), garrison.count);
+    next = setGarrison(next, hex, me, garrison.count - (totalTroops(next, hex, me) - before));
+  }
+  return next;
+}
+
 /** Sets the garrison on an island, removing it at zero. */
 function setGarrison(game: Game, hex: Hex, owner: PlayerId, count: number): Game {
   const others = game.garrisons.filter((g) => !sameHex(g.hex, hex));
@@ -1008,14 +1020,33 @@ function drawCards(game: Game, id: PlayerId, count: number): Game {
   });
 }
 
-/** Every troop aboard the active player's ships on an island goes ashore: to their garrison, or to fight the Drowned. */
-function land(game: Game, hex: Hex): Game {
+/**
+ * Every troop aboard the active player's ships on an island goes ashore: to their garrison, claiming the island, or to
+ * fight the Drowned. Then the turn ends or goes on, as `then` says. Nothing happens at sea, or with nobody aboard.
+ */
+function land(game: Game, hex: Hex, then: 'end' | 'on'): Game {
   const me = game.active;
   const count = totalTroops(game, hex, me);
+  const go = (g: Game) => (then === 'end' ? endTurn(g) : goOn(g));
+  if (count === 0 || !isIslandAt(game.map, hex) || shipsAt(game, hex).some((s) => s.owner !== me)) return go(game);
   const emptied: Game = { ...game, ships: game.ships.map((s) => (s.owner === me && sameHex(s.hex, hex) ? { ...s, troops: 0 } : s)) };
   const held = garrisonAt(emptied, hex);
-  if (!held || held.owner === me) return endTurn(claim(setGarrison(emptied, hex, me, count + (held?.count ?? 0)), hex, me));
-  return openStandoff(emptied, hex, [me, held.owner], 'end', { owner: me, count });
+  if (!held || held.owner === me) return go(claim(setGarrison(emptied, hex, me, count + (held?.count ?? 0)), hex, me));
+  return openStandoff(emptied, hex, [me, held.owner], then, { owner: me, count });
+}
+
+/** Troops aboard the active player's ships go ashore on each of these islands where nobody stands against them. */
+function landPeacefully(game: Game, hexes: readonly Hex[]): Game {
+  const me = game.active;
+  let next = game;
+  for (const hex of unique(hexes)) {
+    const held = garrisonAt(next, hex);
+    const count = totalTroops(next, hex, me);
+    if (count === 0 || !isIslandAt(next.map, hex) || (held && held.owner !== me) || shipsAt(next, hex).some((s) => s.owner !== me)) continue;
+    next = { ...next, ships: next.ships.map((s) => (s.owner === me && sameHex(s.hex, hex) ? { ...s, troops: 0 } : s)) };
+    next = claim(setGarrison(next, hex, me, count + (held?.count ?? 0)), hex, me);
+  }
+  return next;
 }
 
 /** Plays a turn card from the active player's hand. The turn goes on unless there is nothing left to do. */
@@ -1079,8 +1110,11 @@ function playCard(before: Game, action: Extract<Action, { type: 'card' }>): Game
     game = updatePlayer({ ...game, nextCardId: game.nextCardId + curses.length }, me, (p) => ({ ...p, discard: [...p.discard, ...curses] }));
   }
   if (game.result) return game;
-  if (effect.sail) return arrive(sail(game, [shipId!], at!), at!, false);
+  if (effect.sail) return arrive(sail(action.carry ? takeAlong(game, [shipId!]) : game, [shipId!], at!), at!, false);
   if (effect.ship) return arrive(launch(game, me, at!), at!, false);
+  // Troops raised on an island go ashore at once.
+  if (effect.troops) return land(game, at!, 'on');
+  if (effect.troopsInPort) game = landPeacefully(game, portsOf(game, me));
   return goOn(game);
 }
 
@@ -1091,13 +1125,13 @@ function goOn(before: Game): Game {
   return canAct(game, game.players[game.active]!) ? game : endTurn(game);
 }
 
-/** After ships come to `hex`: a standoff if enemies share it; otherwise any undefended port there is burned. */
+/**
+ * After ships come to `hex`: a standoff if enemies share it; otherwise any undefended port there is burned, and on an
+ * island the troops aboard go ashore.
+ */
 function arrive(game: Game, hex: Hex, endsTurn: boolean): Game {
   const sides = [...new Set(shipsAt(game, hex).map((s) => s.owner))];
-  if (sides.length < 2) {
-    const razed = raze(game, hex);
-    return endsTurn ? endTurn(razed) : goOn(razed);
-  }
+  if (sides.length < 2) return land(raze(game, hex), hex, endsTurn ? 'end' : 'on');
   const order = [game.active, ...sides.filter((id) => id !== game.active)];
   return openStandoff(game, hex, order, endsTurn ? 'end' : 'on', null);
 }
@@ -1208,6 +1242,8 @@ function settle(game: Game): Game {
   }
   if (units.some((u) => u.horror === 'sleeper' && sunk.has(u.id))) return { ...after, result: { winner: 0, by: 'banished' } };
   if (standoff.then === 'deep') return deepGoOn(after);
+  // Ships that won their way onto an island put their troops ashore.
+  if (!landing) return land(after, hex, standoff.then);
   return standoff.then === 'end' ? endTurn(after) : goOn(after);
 }
 
@@ -1358,6 +1394,13 @@ function sleeperTurn(game: Game, broken: number): [Game, Mythos] {
     launched += next.ships.length - before;
   }
 
+  // Despair that came in earlier years goes on taking its toll.
+  const tolls: string[] = [];
+  if (next.deep.dread >= 1 && next.garrisons.some((g) => g.owner === DEEP)) {
+    next = breed(next);
+    tolls.push('The black tide feeds the Drowned: every band of them grows by one.');
+  }
+
   let [omen, ...deck] = next.deep.omens;
   if (!omen) [omen, ...deck] = rngFor(next, 0x0e1).shuffle(OMEN_IDS) as [OmenId, ...OmenId[]];
   next = { ...next, deep: { ...next.deep, omens: deck } };
@@ -1366,9 +1409,51 @@ function sleeperTurn(game: Game, broken: number): [Game, Mythos] {
   const dreamt = next.deep.doom - (doomBefore + causes.reduce((n, c) => n + c.amount, 0));
   if (omen === 'dreams' && dreamt > 0) causes.push({ label: OMENS.dreams.title, amount: dreamt });
 
+  // The first year doom stands at a mark of the track, despair comes.
+  const dreads: { id: DreadId; outcome: string }[] = [];
+  for (let mark = DREADS[next.deep.dread]; mark && next.deep.doom >= mark.at; mark = DREADS[next.deep.dread]) {
+    next = { ...next, deep: { ...next.deep, dread: next.deep.dread + 1 } };
+    let said: string;
+    [next, said] = despair(next, mark.id);
+    dreads.push({ id: mark.id, outcome: said });
+  }
+
   const awoke = next.deep.doom >= DOOM_MAX && !next.deep.awake;
   if (awoke) next = awaken(next);
-  return [next, { doomBefore, doom: next.deep.doom, causes, omen, outcome, launched, awoke }];
+  return [next, { doomBefore, doom: next.deep.doom, causes, omen, outcome, launched, awoke, dreads, tolls }];
+}
+
+/** What despair does as it comes, and says what came of it. */
+function despair(game: Game, id: DreadId): [Game, string] {
+  if (id === 'half') {
+    // The sea widens, and two wards come up with the new shore.
+    const wards = RISEN_WARDS.filter((w) => !game.revealed.includes(w));
+    let next: Game = {
+      ...game,
+      map: growMap(game.map),
+      revealed: [...game.revealed, ...wards],
+      deadlines: { ...game.deadlines, ...Object.fromEntries(wards.map((w) => [w, game.year + WARD_YEARS])) },
+    };
+    const parts: string[] = [
+      `A new ring of sea rises around the edge, and with it ${wards.map((w) => OBJECTIVES[w].name).join(' and ')}.`,
+    ];
+    const at = riseHex(next);
+    if (at && countOf(next, 'kraken') < horrorCap('kraken', next.deep.dread)) {
+      next = { ...next, ships: [...next.ships, horror(next.nextShipId, 'kraken', at)], nextShipId: next.nextShipId + 1 };
+      parts.push(`A kraken rises on ${nameOf(next, at)}.`);
+    }
+    const before = countOf(next, 'cultist');
+    for (const shrine of next.ports.filter((p) => p.owner === DEEP)) next = launchAt(next, shrine.hex);
+    const added = countOf(next, 'cultist') - before;
+    if (added > 0) parts.push(`${plural(added, 'A Choir ship puts', 'Choir ships put')} out from the shrines.`);
+    return [next, parts.join(' ') || 'The sea is already full of horrors.'];
+  }
+  const healed: Game = {
+    ...game,
+    ships: game.ships.map((s) => (s.horror && s.horror !== 'sleeper' ? { ...s, hp: HORRORS[s.horror].hp } : s)),
+  };
+  const [next, said] = fulfil(healed, 'drowned');
+  return [next, `${said} Every horror is made whole.`];
 }
 
 const addDoom = (game: Game, amount: number): Game => ({
@@ -1385,7 +1470,7 @@ const TERRAIN_LABEL: Record<string, string> = {
 
 /** A Choir ship at a shrine, unless the Choir is at full strength or the player's ships are on it. */
 function launchAt(game: Game, hex: Hex): Game {
-  if (countOf(game, 'cultist') >= HORROR_CAP.cultist || game.ships.some((s) => s.owner !== DEEP && sameHex(s.hex, hex))) return game;
+  if (countOf(game, 'cultist') >= horrorCap('cultist', game.deep.dread) || game.ships.some((s) => s.owner !== DEEP && sameHex(s.hex, hex))) return game;
   return { ...game, ships: [...game.ships, horror(game.nextShipId, 'cultist', hex)], nextShipId: game.nextShipId + 1 };
 }
 
@@ -1443,7 +1528,7 @@ function fulfil(game: Game, omen: OmenId): [Game, string] {
     }
     case 'kraken': {
       const at = riseHex(game);
-      if (countOf(game, 'kraken') >= HORROR_CAP.kraken || !at) {
+      if (countOf(game, 'kraken') >= horrorCap('kraken', game.deep.dread) || !at) {
         const healed = game.ships.map((s) => (s.horror === 'kraken' ? { ...s, hp: HORRORS.kraken.hp } : s));
         return [{ ...game, ships: healed }, 'The krakens already circling are made whole again.'];
       }
@@ -1608,14 +1693,16 @@ function nextShopper(game: Game): Game {
     phase: 'sail',
     shopping: [],
     active: 0,
-    deep: { ...game.deep, stirrings: stirringsFor(game.deep.doom), queue: [], deeds: [] },
+    deep: { ...game.deep, stirrings: stirringsFor(game.deep.doom) + (game.deep.dread >= 2 ? 1 : 0), queue: [], deeds: [] },
     // Spent islands are ready again.
     claims: game.claims.map((c) => (c.spent ? { ...c, spent: false } : c)),
   };
   for (const p of game.players) {
     if (p.out) continue;
     const s = stats(p);
-    next = drawCards(next, p.id, Math.max(1, s.hand + p.omens.draw));
+    // Late despair: crews lose heart, and the captain has fewer plans each year.
+    const gloom = game.deep.dread >= 2 ? 1 : 0;
+    next = drawCards(next, p.id, Math.max(1, s.hand + p.omens.draw - gloom));
     next = updatePlayer(next, p.id, (q) => ({
       ...q,
       tokens: { action: Math.max(1, s.action + q.omens.tokens), fleet: s.fleet },

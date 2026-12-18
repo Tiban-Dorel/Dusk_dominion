@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { DOOM_MAX, OMENS } from '../engine/deep';
+  import { DOOM_MAX, DREADS, OMENS } from '../engine/deep';
   import type { YearEnd } from '../engine/game';
   import { OBJECTIVES } from '../engine/objectives';
   import { BROKEN_WARD_ICON, doomEye, WARD_ICON } from '../render/deep';
@@ -61,6 +61,19 @@
     {#if mythos.launched > 0}
       <p class="outcome">{mythos.launched === 1 ? 'A Choir ship puts out' : `${mythos.launched} Choir ships put out`} from the shrines.</p>
     {/if}
+    {#each mythos.tolls as toll (toll)}
+      <p class="outcome">{toll}</p>
+    {/each}
+    {#each mythos.dreads as come (come.id)}
+      {@const dread = DREADS.find((d) => d.id === come.id)!}
+      <div class="dread">
+        <p class="kind">Doom reaches <span class="num">{dread.at}</span>: despair</p>
+        <p class="omen-title">{dread.title}</p>
+        <p class="omen">{dread.text}</p>
+        <p class="outcome">{come.outcome}</p>
+        <p class="outcome ever">{dread.ever}</p>
+      </div>
+    {/each}
     {#if mythos.awoke}
       <p class="wake">
         The Maw opens. Ommoth, the Drowned Sun, rises. You have one year: sink it before the year is out, or the last
@@ -210,6 +223,19 @@
     margin-top: 2px;
     font-style: italic;
     opacity: 0.85;
+  }
+  .dread {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-left: 3px solid #7be0a0;
+    border-radius: 6px;
+    background: #0d1f1a;
+  }
+  .dread .kind {
+    margin-top: 0;
+  }
+  .ever {
+    color: #7be0a0;
   }
   .wake {
     color: #b6ffcf;

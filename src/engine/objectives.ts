@@ -2,12 +2,14 @@ import { DEEP, singers } from './deep';
 import type { Claim, Garrison, Player, PlayerId, Port, Ship } from './game';
 import { CENTER, hexDistance, hexKey } from './hex';
 import type { Terrain } from './map';
-import { ISLANDS, worthOf, type GameMap } from './map';
+import { ISLANDS, isRisen, worthOf, type GameMap } from './map';
 import { statsOf } from './stats';
 
 export type ObjectiveId =
   | 'center' | 'landless' | 'rim' | 'together' | 'armada' | 'conquest' | 'purge'
-  | 'hoard' | 'scholar' | 'isles' | 'harbours' | 'pilgrim' | 'silence' | 'bastion' | 'scattered';
+  | 'hoard' | 'scholar' | 'isles' | 'harbours' | 'pilgrim' | 'silence' | 'bastion' | 'scattered'
+  // Only turned when the black tide raises a new ring of sea.
+  | 'frontier' | 'beacons';
 
 /** What an objective needs to know: the board and the players, not the whole game. */
 export interface Board {
@@ -150,6 +152,22 @@ export const OBJECTIVES: Record<ObjectiveId, Objective> = {
     text: 'Have ships on five different tiles.',
     isMet: (board, player) => new Set(fleetOf(board, player).map((s) => hexKey(s.hex))).size >= 5,
   },
+  frontier: {
+    id: 'frontier',
+    name: 'The Risen Shore',
+    text: 'Hold an island on the risen ring, the new edge of the sea that came up with the black tide.',
+    isMet: (board, player) => board.claims.some((c) => c.owner === player && isRisen(c.hex)),
+  },
+  beacons: {
+    id: 'beacons',
+    name: 'Lanterns on the Rim',
+    text: 'Have ships on three different tiles of the risen ring, to light the new edge of the sea.',
+    isMet: (board, player) => new Set(fleetOf(board, player).filter((s) => isRisen(s.hex)).map((s) => hexKey(s.hex))).size >= 3,
+  },
 };
 
-export const OBJECTIVE_IDS = Object.keys(OBJECTIVES) as ObjectiveId[];
+/** Wards that only the black tide brings, with the new ring of sea it raises. */
+export const RISEN_WARDS: readonly ObjectiveId[] = ['frontier', 'beacons'];
+
+/** The wards shuffled into every game. */
+export const OBJECTIVE_IDS = (Object.keys(OBJECTIVES) as ObjectiveId[]).filter((id) => !RISEN_WARDS.includes(id));

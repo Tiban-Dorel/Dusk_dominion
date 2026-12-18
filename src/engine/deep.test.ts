@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BROKEN_WARD_DOOM, DEEP, DOOM_MAX, HORRORS, intentOf, OMEN_IDS, sleeperHp, stirringsFor, type HorrorKind, type OmenId,
+  BROKEN_WARD_DOOM, DEEP, DOOM_MAX, DREADS, HORRORS, intentOf, OMEN_IDS, sleeperHp, stirringsFor, type HorrorKind, type OmenId,
 } from './deep';
 import { applyAction, newGame, portsOf, toAct, type Game, type PlayerId, type Ship } from './game';
 import { CENTER, hexDistance, hexKey, hexNeighbors, type Hex } from './hex';
@@ -47,7 +47,7 @@ const omen = (game: Game, id: OmenId): Game => withDeep(game, { omens: [id] });
 
 describe('stirrings', () => {
   it('grow with doom', () => {
-    expect([0, 3, 4, 8, 12, 15].map(stirringsFor)).toEqual([2, 2, 3, 4, 5, 5]);
+    expect([0, 4, 5, 10, 15, 20].map(stirringsFor)).toEqual([2, 2, 3, 4, 5, 6]);
   });
 
   it('come after each of the player’s turns, while the Deep has any left, and all of them once the player passes', () => {
@@ -164,12 +164,13 @@ describe('shrines', () => {
   });
 
   it('stand while the Drowned guard them, until troops take the island', () => {
-    let game = withDeep({ ...shrined(withShips(start, [0, beside, { troops: 4 }])), garrisons: [{ owner: DEEP, hex: island, count: 1 }] }, { doom: 5 });
-    game = sailTo(game, island, 1);
-    expect(game.ports.some((p) => p.owner === DEEP)).toBe(true);
+    const guarded = (troops: number) =>
+      withDeep({ ...shrined(withShips(start, [0, beside, { troops }])), garrisons: [{ owner: DEEP, hex: island, count: 1 }] }, { doom: 5 });
+    expect(sailTo(guarded(0), island, 1).ports.some((p) => p.owner === DEEP)).toBe(true);
     let burned = 0;
     for (let turn = 0; turn < 20; turn++) {
-      const after = applyAction({ ...game, turn }, { type: 'land', at: island });
+      // The troops aboard storm the beach as the ship comes in.
+      const after = sailTo({ ...guarded(4), turn }, island, 1);
       const held = after.garrisons.find((g) => hexKey(g.hex) === hexKey(island));
       expect(after.ports.some((p) => p.owner === DEEP)).toBe(held?.owner === DEEP);
       if (held?.owner === 0) {
@@ -231,6 +232,43 @@ describe('the Sleeper’s turn', () => {
     expect(after('moon').players[0]!.omens.tokens).toBe(-1);
     expect(after('whispers').players[0]!.discard.map((c) => c.kind)).toContain('cursed');
     expect(doomOf(after('calm'))).toBe(1);
+  });
+});
+
+describe('despair', () => {
+  const start = withShips(quiet(), [0, home(quiet())]);
+  const [half, late] = DREADS as [(typeof DREADS)[number], (typeof DREADS)[number]];
+
+  it('comes at half and three quarters of the track', () => {
+    expect([half.at, late.at]).toEqual([DOOM_MAX / 2, (DOOM_MAX * 3) / 4]);
+  });
+
+  it('at half: a kraken rises, and from then on the Drowned grow every year and the Choir fields one more ship', () => {
+    const game = endYear(omen(withDeep(start, { doom: half.at - 1 }), 'calm'));
+    expect(game.deep.dread).toBe(1);
+    expect(game.yearEnd!.mythos!.dreads.map((d) => d.id)).toEqual(['half']);
+    expect(game.ships.filter((s) => s.horror === 'kraken')).toHaveLength(1);
+    // The sea widens by a ring, and its two wards are turned with three years to seal them.
+    expect([start.map.radius, game.map.radius]).toEqual([3, 4]);
+    expect(game.map.tiles).toHaveLength(start.map.tiles.length + 24);
+    expect(game.map.tiles.slice(0, start.map.tiles.length)).toEqual(start.map.tiles);
+    expect(game.revealed).toEqual(expect.arrayContaining(['frontier', 'beacons']));
+    expect([game.deadlines.frontier, game.deadlines.beacons]).toEqual([start.year + 3, start.year + 3]);
+    // Even with doom back below the mark, the black tide keeps feeding the Drowned.
+    const jungle = tilesOf(start, 'jungle')[0]!;
+    const next = endYear(omen(closeMarket(withDeep({ ...game, garrisons: [{ owner: DEEP, hex: jungle, count: 2 }] }, { doom: 2 })), 'calm'));
+    expect(next.garrisons.find((g) => g.owner === DEEP)!.count).toBe(3);
+    expect(next.yearEnd!.mythos!.tolls).toHaveLength(1);
+    expect(next.yearEnd!.mythos!.dreads).toEqual([]);
+  });
+
+  it('at three quarters: fewer cards and more stirrings every year; both marks come at once if doom leaps past them', () => {
+    const game = endYear(omen(withDeep(start, { doom: late.at - 1 }), 'calm'));
+    expect(game.yearEnd!.mythos!.dreads.map((d) => d.id)).toEqual(['half', 'late']);
+    expect(game.garrisons.some((g) => g.owner === DEEP)).toBe(true);
+    const sailing = closeMarket(edit(game, { deck: Array.from({ length: 10 }, (_, i) => ({ id: 500 + i, kind: 'charter' as const })) }));
+    expect(sailing.players[0]!.hand).toHaveLength(4);
+    expect(sailing.deep.stirrings).toBe(stirringsFor(sailing.deep.doom) + 1);
   });
 });
 

@@ -70,7 +70,7 @@ export const HORRORS: Record<HorrorKind, HorrorInfo> = {
 
 export const DROWNED = {
   name: 'The Drowned',
-  text: 'Sailors the sea took, who walk back out of it. The Drowned hold islands for the Deep, so the islands pay you nothing. Land troops to take them back; they fight one lower on their own beach.',
+  text: 'Sailors the sea took, who walk back out of it. The Drowned hold islands for the Deep, so the islands pay you nothing. Sail troops there to take them back; they fight one lower on their own beach.',
 } as const;
 
 export const SHRINE = {
@@ -85,13 +85,16 @@ export const SLEEPER_STORY = {
 } as const;
 
 /** At this much doom the Sleeper wakes. */
-export const DOOM_MAX = 15;
+export const DOOM_MAX = 20;
 /** Doom a broken ward adds. */
 export const BROKEN_WARD_DOOM = 2;
 /** Years a ward stays open: it must be sealed by the end of the last of them. */
 export const WARD_YEARS = 3;
-/** Horrors of each kind the Deep can have at once. */
+/** Horrors of each kind the Deep can have at once, before despair. */
 export const HORROR_CAP: Record<Exclude<HorrorKind, 'sleeper'>, number> = { cultist: 3, kraken: 3 };
+/** Horrors of a kind the Deep can have at once, with `dread` marks of the doom track reached: the Choir grows at half. */
+export const horrorCap = (kind: Exclude<HorrorKind, 'sleeper'>, dread: number): number =>
+  HORROR_CAP[kind] + (kind === 'cultist' && dread >= 1 ? 1 : 0);
 /** The most Drowned on one island. */
 export const DROWNED_CAP = 5;
 /** Horrors near your ships that a bounty card counts. */
@@ -102,7 +105,64 @@ const CULTIST_RAID_RANGE = 2;
 const KRAKEN_HUNT_RANGE = 3;
 
 /** How many times the Deep stirs in a year: more the closer the Sleeper is to waking. */
-export const stirringsFor = (doom: number): number => 2 + Math.floor(doom / 4);
+export const stirringsFor = (doom: number): number => 2 + Math.floor(doom / 5);
+
+/**
+ * Marks on the doom track. The first year's end that finds doom at a mark brings despair: something terrible happens
+ * at once, and the sea stays worse for the rest of the game, even if doom falls back below the mark.
+ */
+export type DreadId = 'half' | 'late';
+
+export interface Dread {
+  readonly id: DreadId;
+  /** Doom at which it comes. */
+  readonly at: number;
+  readonly title: string;
+  readonly text: string;
+  /** What it does once, as it comes. */
+  readonly now: string;
+  /** What it does every year after, for the rest of the game. */
+  readonly ever: string;
+  /** The passage into it, told a line at a time. */
+  readonly narration: readonly string[];
+}
+
+export const DREADS: readonly Dread[] = [
+  {
+    id: 'half',
+    at: DOOM_MAX / 2,
+    title: 'The Tide Turns Black',
+    text: 'The sea goes dark from the Maw to the rim, and does not clear. Fishermen stop going out. Some of them walk into the water instead.',
+    now: 'The sea widens: a new ring of water and islands rises around the edge, with two new wards. A kraken rises by the Maw, and every shrine launches a Choir ship.',
+    ever: 'From now on the Drowned grow by one on every island they hold, every year, and the Choir can field one more ship.',
+    narration: [
+      'Halfway to waking, the Sleeper turns over in the deep, and the whole sea tilts with it.',
+      'The water goes black from the Maw outward. Not dark: black, like ink, and warm to the touch.',
+      'At the edge of the world, where the charts said there was nothing, the sea draws back. A new ring of shore comes up, dripping, with reefs and islands no captain has ever named.',
+      'Old stones stand on those beaches, carved with the same signs as the wards. Two more wards, waiting since before the first dusk.',
+      'On every island the Drowned hold, the tide brings more of them in. It will bring more every year now.',
+      'And from the Maw, something with too many arms comes up to see what the noise is.',
+    ],
+  },
+  {
+    id: 'late',
+    at: (DOOM_MAX * 3) / 4,
+    title: 'The Last Light Fails',
+    text: 'The dusk thickens toward night. Lanterns gutter at noon, crews will not climb the rigging, and the Sleeper’s breath can be felt through the hull.',
+    now: 'The Drowned come ashore on the free island nearest your fleet, and every horror is made whole.',
+    ever: 'From now on you draw one card fewer each year, and the Deep stirs once more each year.',
+    narration: [
+      'Three quarters of the way. The dusk is no longer a dusk.',
+      'Lanterns gutter at noon. The stars that come out are the wrong ones, and they are closer than they were.',
+      'Your crews have stopped singing. Some of them have started humming instead, a tune none of them learned.',
+      'The Drowned walk up the nearest beach without waiting for the tide, and every wound you gave the Deep closes over.',
+      'There is not much time left. Whatever you mean to do, do it now.',
+    ],
+  },
+];
+
+/** The marks doom has reached, by how many of `DREADS` have come. */
+export const dreadsCome = (count: number): readonly Dread[] => DREADS.slice(0, count);
 
 /** The Sleeper's strength on waking: every sealed ward has wounded it. */
 export const sleeperHp = (sealed: number): number => Math.max(2, HORRORS.sleeper.hp - sealed);

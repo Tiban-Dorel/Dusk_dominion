@@ -91,17 +91,17 @@ describe('setup', () => {
       expect([drowned.owner, drowned.count]).toEqual([DEEP, 2]);
       expect(ISLANDS.has(terrainOf(game, drowned.hex))).toBe(true);
       expect(hexDistance(drowned.hex, home)).toBeGreaterThanOrEqual(2);
-      expect(game.deep).toMatchObject({ doom: 0, stirrings: 2, queue: [], awake: false });
+      expect(game.deep).toMatchObject({ doom: 0, stirrings: 2, queue: [], awake: false, dread: 0 });
     }
   });
 
-  it('deals five of ten starting cards and a coin, and turns two wards with three years to seal them', () => {
+  it('deals five of twelve starting cards and a coin, and turns two wards with three years to seal them', () => {
     for (let seed = 0; seed < 100; seed++) {
       const game = newGame(seed);
       const p = game.players[0]!;
-      expect([p.hand.length, p.deck.length, p.discard.length, p.coins]).toEqual([HAND_SIZE, 5, 0, 1]);
+      expect([p.hand.length, p.deck.length, p.discard.length, p.coins]).toEqual([HAND_SIZE, 7, 0, 1]);
       const kinds = [...p.hand, ...p.deck].map((c) => c.kind).sort();
-      expect(kinds).toEqual([...Array(7).fill('charter'), 'conduct', 'marque', 'wisp'].sort());
+      expect(kinds).toEqual([...Array(6).fill('charter'), 'breeze', 'breeze', 'current', 'conduct', 'marque', 'wisp'].sort());
       expect(game.market).toHaveLength(5);
       expect(game.revealed).toHaveLength(OPENING_WARDS);
       expect(new Set([...game.revealed, ...game.hidden])).toEqual(new Set(OBJECTIVE_IDS));

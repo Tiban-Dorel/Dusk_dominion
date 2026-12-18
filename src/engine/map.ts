@@ -1,4 +1,4 @@
-import { hexDisc, hexKey, hexNeighbors, type Hex } from './hex';
+import { CENTER, hexDisc, hexDistance, hexKey, hexNeighbors, type Hex } from './hex';
 import { createRng, hashSeed } from './rng';
 
 export type Terrain = 'sea' | 'shallows' | 'kelp' | 'beach' | 'haunted' | 'jungle' | 'temple' | 'ruins' | 'wreck';
@@ -61,33 +61,56 @@ const FEATURE_SHARE = 0.46;
 /** Shuffles to try; the one that spreads features best is kept. */
 const ATTEMPTS = 40;
 
-export function generateMap(seed: number, radius = 3): GameMap {
-  const rng = createRng(seed);
+/** How far the sea reaches when a game starts. */
+export const BASE_RADIUS = 3;
+
+/** Whether a tile is in a ring that rose from the black tide, beyond the sea the game started with. */
+export const isRisen = (hex: Hex): boolean => hexDistance(hex, CENTER) > BASE_RADIUS;
+
+export function generateMap(seed: number, radius = BASE_RADIUS): GameMap {
   const hexes = hexDisc(radius);
+  const tiles = layOut(hexes, [], createRng(seed));
+  // Worth is dealt from its own stream, so the same seed still lays out the same sea.
+  return { seed, radius, tiles: dealWorth(tiles, createRng(hashSeed(seed, 0x1517))) };
+}
+
+/**
+ * The sea widens by one ring: new tiles around the edge, laid out from the seed like the rest, with as many islands
+ * among them as anywhere else. The old tiles stay as they are.
+ */
+export function growMap(map: GameMap): GameMap {
+  const radius = map.radius + 1;
+  const ring = hexDisc(radius).filter((h) => hexDistance(h, CENTER) === radius);
+  const added = layOut(ring, map.tiles, createRng(hashSeed(map.seed, radius, 0x9e0)));
+  return { ...map, radius, tiles: [...map.tiles, ...dealWorth(added, createRng(hashSeed(map.seed, radius, 0x1517)))] };
+}
+
+/** Terrain for `hexes`, a share of them features and the rest open sea, shuffled to clump as little as can be. */
+function layOut(hexes: readonly Hex[], around: readonly Tile[], rng: ReturnType<typeof createRng>): Tile[] {
   const features = Math.round(hexes.length * FEATURE_SHARE);
   const bag = hexes.map((_, i): Terrain => (i < features ? FEATURES[i % FEATURES.length]! : 'sea'));
-
   let best: Tile[] = [];
   let bestClumping = Infinity;
   for (let i = 0; i < ATTEMPTS; i++) {
     const terrains = rng.shuffle(bag);
     const tiles = hexes.map((hex, j): Tile => ({ hex, terrain: terrains[j]! }));
-    const clumping = countClumps(tiles);
+    const clumping = countClumps([...around, ...tiles]);
     if (clumping < bestClumping) {
       best = tiles;
       bestClumping = clumping;
     }
   }
-  // Worth is dealt from its own stream, so the same seed still lays out the same sea.
-  const deal = createRng(hashSeed(seed, 0x1517));
-  const tiles = best.map((t): Tile => {
+  return best;
+}
+
+/** What each island is worth, dealt from `deal`. */
+const dealWorth = (tiles: readonly Tile[], deal: ReturnType<typeof createRng>): Tile[] =>
+  tiles.map((t): Tile => {
     const options = WORTHS[t.terrain];
     if (!options) return t;
     const [coin, mana] = options[deal.int(0, options.length - 1)]!;
     return { ...t, coin, mana };
   });
-  return { seed, radius, tiles };
-}
 
 /** Counts neighbouring pairs that share the same feature. */
 function countClumps(tiles: readonly Tile[]): number {

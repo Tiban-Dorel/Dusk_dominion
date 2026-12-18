@@ -5,14 +5,14 @@
   import type { Battle } from '../engine/battle';
   import { CARDS } from '../engine/cards';
   import {
-    applyAction, buildCost, buildProblem, buildSites, cardPicks, cardProblem, cardRoutes, cardTargets, embarkSites,
-    funds, garrisonAt, holderOf, islandWorth, landSites, newGame, payment, paymentProblem, portsOf, readyIslands,
+    applyAction, buildCost, buildProblem, buildSites, cardPicks, cardProblem, cardRoutes, cardTargets, carriable,
+    funds, garrisonAt, holderOf, islandWorth, newGame, payment, paymentProblem, portsOf, readyIslands,
     recallable, refitSites, roomAt, routes, stats, studyProblem, toAct, troopRoom, DEEP, WIN_POINTS, type Currency,
     type Action, type Card, type Game, type Player, type PlayerId, type Ship, type YearEnd,
   } from '../engine/game';
   import { hexKey, type Hex } from '../engine/hex';
   import { ISLANDS, TERRAIN_NAMES, type Tile } from '../engine/map';
-  import { DOOM_MAX, DROWNED, HORRORS, SHRINE, type HorrorKind } from '../engine/deep';
+  import { DOOM_MAX, DREADS, DROWNED, HORRORS, SHRINE, type Dread, type HorrorKind } from '../engine/deep';
   import { OBJECTIVES } from '../engine/objectives';
   import { TECH_IDS, TECHS } from '../engine/tech';
   import { drawCard } from '../render/cards';
@@ -20,6 +20,7 @@
   import { ACTION_TOKEN, FACTION_TOKEN } from '../render/icons';
   import { drawShip } from '../render/ship';
   import Banner, { type Shout } from './Banner.svelte';
+  import Passage from './Passage.svelte';
   import BattleReport from './BattleReport.svelte';
   import BuildDialog from './BuildDialog.svelte';
   import type { Isle } from './PayPicker.svelte';
@@ -98,8 +99,10 @@
     const lost = fought.filter((c) => !game.ships.some((s) => s.id === c.id));
     return [...game.ships, ...lost];
   });
+  /** Despair that came at the end of the year, told one page at a time once the year's report is read. */
+  let passages = $state.raw<readonly Dread[]>([]);
   /** Something on screen the game waits for the player to see. */
-  const busy = $derived(battle !== null || report !== null);
+  const busy = $derived(battle !== null || report !== null || passages.length > 0);
   const over = $derived(game.result !== null && !busy);
   const myTurn = $derived(game.active === ME && game.phase === 'sail' && !game.result && !game.standoff && !busy);
   const shopping = $derived(game.phase === 'market' && game.active === ME && !game.result && !busy);
@@ -149,6 +152,8 @@
   let tool = $state.raw<Tool | null>(null);
   /** Set when a tile needs a choice: which ships go there, or build instead. A card sails one ship. */
   let picker = $state.raw<{ readonly kind: 'move' | 'faction' | 'card'; readonly to: Hex; readonly shipIds: readonly number[]; readonly canBuild: boolean; readonly card?: Card } | null>(null);
+  /** Set while asking whether ships sailing from an island take the troops ashore there along. */
+  let asking = $state.raw<{ readonly kind: 'move' | 'faction' | 'card'; readonly to: Hex; readonly shipIds: readonly number[]; readonly card?: Card; readonly count: number; readonly from: Hex } | null>(null);
   /** Set when a card or Recall needs a card chosen: from the discard pile, or one to burn. */
   /** The port the player is building at, while they choose what to build and how to pay. */
   let building = $state.raw<Hex | null>(null);
@@ -216,13 +221,11 @@
     const from = fromOf(tool);
     return from !== null && sites.some((h) => sameHex(h, from));
   });
-  /** What else the selected tile allows: troops raised, landed or taken aboard, or a ship plated. */
+  /** What else the selected tile allows: a ship plated. */
   const fromHere = (sites: readonly Hex[]) => {
     const from = fromOf(tool);
     return from !== null && sites.some((h) => sameHex(h, from));
   };
-  const landHere = $derived(fromHere(landSites(game)));
-  const embarkHere = $derived(fromHere(embarkSites(game)));
   const plateHere = $derived(fromHere(refitSites(game)));
 
   const toolHint = (tool: Tool): string => {
@@ -284,7 +287,7 @@
         : `, ${garrison.count} ${garrison.count === 1 ? 'troop' : 'troops'} ashore`;
     const { coin, mana } = islandWorth(game, ME, tile.hex);
     const worth = `${coin} coin, ${mana} mana`;
-    if (holder === null) return `${name} (${worth}): land troops here to claim it`;
+    if (holder === null) return `${name} (${worth}): sail troops here to claim it`;
     if (holder === DEEP) return `${name} (${worth}): the Deep holds it${held}`;
     if (holder !== ME) return `${name} (${worth}): ${nameOf(game.players[holder]!)} holds it${held}`;
     const spent = game.claims.some((c) => c.owner === ME && c.spent && sameHex(c.hex, tile.hex));
@@ -339,7 +342,8 @@
   let yearShown = 0;
   $effect(() => {
     // Waits for the map, so the words do not sit on top of its loading wheel.
-    const sailing = started && mapReady && game.phase === 'sail' && !busy && !game.result && !game.standoff;
+    // Waits too for the story page, which opens as the game starts.
+    const sailing = started && mapReady && game.phase === 'sail' && !busy && !game.result && !game.standoff && panel === null;
     const year = game.year;
     if (!sailing || year === yearShown) return;
     yearShown = year;
@@ -373,7 +377,8 @@
     }
     celebrate(before, action);
     const meeting = game.standoff?.hex ?? game.battle?.hex;
-    if (meeting && !tension) beginBattle(meeting, action.type === 'move' || action.type === 'faction');
+    const sailed = action.type === 'move' || action.type === 'faction' || (action.type === 'card' && action.shipId !== undefined);
+    if (meeting && !tension) beginBattle(meeting, sailed);
   }
 
   /** Splashes, sparks and coins for what an action did. */
@@ -394,11 +399,6 @@
         if (mine) buzz(10);
         break;
       }
-      case 'land':
-      case 'embark':
-        later(120, () => burst(view.shipPoint(action.at), 'spark', 1));
-        if (mine) buzz(12);
-        break;
       case 'build':
         later(120, () => {
           burst(view.shipPoint(action.at), 'spark', 1.2);
@@ -481,6 +481,11 @@
     if (!done || game.result) return;
     if (done.sealed.length > 0) later(300, () => burst(emblemOf(ME), 'gold', 0.8 + done.sealed.length * 0.2));
     if (done.mythos && done.mythos.doom > done.mythos.doomBefore) later(500, () => burst(emblemOf(DEEP), 'ember', 0.8));
+    const dreads = (done.mythos?.dreads ?? []).map((come) => DREADS.find((d) => d.id === come.id)!);
+    if (dreads.length > 0 && !done.mythos?.awoke) {
+      buzz([50, 90, 50]);
+      passages = dreads;
+    }
     if (done.mythos?.awoke) {
       buzz([60, 80, 60, 80, 120]);
       later(400, () => {
@@ -504,17 +509,8 @@
         ].filter(Boolean).join(' and ');
         return mine ? `In port: ${what}.` : `${name} built ${what}.`;
       }
-      case 'land': {
-        const tile = game.map.tiles.find((t) => sameHex(t.hex, action.at))!;
-        const island = TERRAIN_NAMES[tile.terrain].toLowerCase();
-        if (game.standoff || game.battle) return mine ? 'Your troops storm the beach!' : `${name} storms the ${island}!`;
-        if (!mine) return `${name} landed troops on the ${island}.`;
-        const worth = islandWorth(game, ME, action.at);
-        const claimed = before.claims.some((c) => c.owner === ME && sameHex(c.hex, action.at));
-        return claimed ? 'Your troops go ashore.' : `Your troops claim the ${island}: ${worth.coin} coin and ${worth.mana} mana a year.`;
-      }
-      case 'embark':
-        return mine ? 'Your troops go back aboard.' : `${name} took troops back aboard.`;
+      case 'move':
+        return mine ? ashoreNews(before, action.to) : '';
       case 'card': {
         const info = CARDS[by.hand.find((c) => c.id === action.cardId)!.kind];
         if (!mine) return `${name} played ${info.name}.`;
@@ -527,14 +523,15 @@
           info.effect?.port && 'a new port',
           info.effect?.ship && 'a new ship',
         ].filter(Boolean);
-        return `${info.name}: ${parts.join(', ') || 'played'}.`;
+        const ashore = action.at ? ashoreNews(before, action.at) : '';
+        return `${info.name}: ${parts.join(', ') || 'played'}.${ashore ? ` ${ashore}` : ''}`;
       }
       case 'faction': {
         const special = FACTIONS[by.faction].action;
         if (mine) {
           if (special.kind === 'refit') return 'Your ship is plated in brass.';
           if (special.kind === 'recall') return `${CARDS[game.players[ME]!.hand.at(-1)!.kind].name} is back in your hand.`;
-          return '';
+          return action.to ? ashoreNews(before, action.to) : '';
         }
         if (special.kind === 'refit') return `${name} plated a ship in brass.`;
         if (special.kind === 'recall') return `${name} took a card back from its discard pile.`;
@@ -558,6 +555,20 @@
   }
 
   const coinCount = (n: number) => `${n} ${n === 1 ? 'coin' : 'coins'}`;
+
+  /** What the player's troops did where their ships came in: stormed a beach, claimed an island, or went ashore. */
+  function ashoreNews(before: Game, at: Hex): string {
+    const tile = game.map.tiles.find((t) => sameHex(t.hex, at));
+    if (!tile || !ISLANDS.has(tile.terrain)) return '';
+    const landing = game.standoff?.landing ?? (game.battle?.kind === 'land' ? game.battle : null);
+    if (landing) return 'Your troops storm the beach!';
+    const ashore = (g: Game) => (garrisonAt(g, at)?.owner === ME ? garrisonAt(g, at)!.count : 0);
+    if (ashore(game) <= ashore(before)) return '';
+    const island = TERRAIN_NAMES[tile.terrain].toLowerCase();
+    const worth = islandWorth(game, ME, at);
+    const claimed = before.claims.some((c) => c.owner === ME && sameHex(c.hex, at));
+    return claimed ? 'Your troops go ashore.' : `Your troops claim the ${island}: ${worth.coin} coin and ${worth.mana} mana a year.`;
+  }
 
   /** Who the player is fighting at a tile: horrors at sea, or the Drowned on a beach. */
   function foeName(hex: Hex, ashore: boolean): string {
@@ -684,7 +695,7 @@
       // A card that sails a ship: ask which, unless only one can go.
       const able = cardRoutes(game, ME, card).filter((r) => sameHex(r.to, tile.hex)).map((r) => r.shipId);
       const pick = shipId !== null && able.includes(shipId) ? shipId : able.length === 1 ? able[0]! : null;
-      if (pick !== null) return dispatch({ type: 'card', cardId: card.id, at: tile.hex, shipId: pick });
+      if (pick !== null) return sail('card', [pick], tile.hex, card);
       picker = { kind: 'card', to: tile.hex, shipIds: able, canBuild: false, card };
       tool = null;
       return;
@@ -726,9 +737,25 @@
     if (at) dispatch({ type: 'build', at, ships, troops, exhaust: hexesOf(keys) });
   }
 
+  /** Sails ships, first asking whether they take along the troops ashore where they start, if there are any. */
   function sail(kind: 'move' | 'faction' | 'card', shipIds: readonly number[], to: Hex, card?: Card) {
-    if (kind === 'card') return dispatch({ type: 'card', cardId: card!.id, at: to, shipId: shipIds[0]! });
-    dispatch(kind === 'move' ? { type: 'move', shipIds, to } : { type: 'faction', shipId: shipIds[0]!, to });
+    const count = carriable(game, shipIds);
+    if (count === 0) return sailWith(kind, shipIds, to, card, false);
+    const from = game.ships.find((s) => shipIds.includes(s.id) && garrisonAt(game, s.hex)?.owner === ME)!.hex;
+    tool = null;
+    picker = null;
+    asking = { kind, shipIds, to, card, count, from };
+  }
+
+  function sailWith(kind: 'move' | 'faction' | 'card', shipIds: readonly number[], to: Hex, card: Card | undefined, carry: boolean) {
+    if (kind === 'card') return dispatch({ type: 'card', cardId: card!.id, at: to, shipId: shipIds[0]!, carry });
+    dispatch(kind === 'move' ? { type: 'move', shipIds, to, carry } : { type: 'faction', shipId: shipIds[0]!, to, carry });
+  }
+
+  function answer(carry: boolean) {
+    const question = asking;
+    asking = null;
+    if (question) sailWith(question.kind, question.shipIds, question.to, question.card, carry);
   }
 
   /** Plays a card that needs no tile: at once, or once a card to take or burn has been chosen. */
@@ -925,12 +952,12 @@
     loreSeen = lore;
     if (!rose || !canStudy) return;
     untrack(() => {
-      if (panel === null && picker === null && chooser === null) later(500, () => panel === null && (panel = 'tech'));
+      if (panel === null && picker === null && asking === null && chooser === null) later(500, () => panel === null && (panel = 'tech'));
     });
   });
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || !started || panel || picker || chooser || busy || game.standoff || viewing !== null) return;
+    if (e.key !== 'Escape' || !started || panel || picker || asking || chooser || busy || game.standoff || viewing !== null) return;
     drag = null;
     selected = null;
     putDown();
@@ -946,6 +973,18 @@
     started = true;
     yearShown = 0;
     view?.recenter();
+    // The story, and the wards it asks of the player, come first.
+    panel = 'objectives';
+  }
+
+  /** The next page of despair, or back to the sea, where the black tide may have raised new shores to look at. */
+  function nextPassage() {
+    passages = passages.slice(1);
+    if (passages.length > 0) return;
+    later(200, () => {
+      view?.recenter();
+      burst(emblemOf(DEEP), 'smoke', 1.4);
+    });
   }
 
   function startNewGame() {
@@ -959,6 +998,7 @@
     picker = null;
     endBattle();
     report = null;
+    passages = [];
     yearShown = 0;
     putDown();
     view.recenter();
@@ -1036,6 +1076,7 @@
     sealed={me.scored.length}
     doom={game.deep.doom}
     awake={game.deep.awake}
+    dread={game.deep.dread}
     onclick={() => (panel = 'objectives')}
   />
   <div class="status-slot">
@@ -1084,15 +1125,6 @@
         {/if}
         {#if buildHere}
           <button class="chip build" title="Build ships and troops here" onclick={() => openBuild(from)}>Build…</button>
-        {/if}
-        {#if landHere}
-          {@const held = garrisonAt(game, from)}
-          <button class="chip build" title="Every troop aboard your ships here goes ashore" onclick={() => dispatch({ type: 'land', at: from })}>
-            {held && held.owner !== ME ? 'Storm the beach' : 'Land troops'}
-          </button>
-        {/if}
-        {#if embarkHere}
-          <button class="chip" title="Your troops here go back aboard" onclick={() => dispatch({ type: 'embark', at: from })}>Embark</button>
         {/if}
       {/if}
       <button class="chip cancel" onclick={() => { putDown(); selected = null; }} aria-label="Cancel">
@@ -1159,6 +1191,12 @@
 
 <Banner {shout} />
 
+{#if passages[0]}
+  {#key passages[0].id}
+    <Passage dread={passages[0]} onclose={nextPassage} />
+  {/key}
+{/if}
+
 {#if viewing !== null && me.hand.length > 0}
   <CardViewer
     cards={me.hand}
@@ -1180,7 +1218,8 @@
     <button onclick={startNewGame}>New game</button>
   </div>
   <p class="how">
-    Tap one of your ships, then a glowing tile, to sail. Land troops on islands to claim them: once a year each can be
+    Tap one of your ships, then a glowing tile, to sail. Sail troops to islands to claim them, and they go ashore by
+    themselves; ships leaving an island ask whether its troops come along. Once a year each island can be
     spent for its coins, to build ships and troops in port, or for its mana, to buy cards. Play cards from your hand. Meet the wards to seal them: <span class="num">{WIN_POINTS}</span> sealed wins. Every year the
     Sleeper's doom rises; burn the Choir's shrines and stop its rites to slow it. At <span class="num">{DOOM_MAX}</span>
     it wakes, and you have one year to sink it. Tap a horror to learn what it does.
@@ -1243,6 +1282,7 @@
     deadlines={game.deadlines}
     year={game.year}
     doom={game.deep.doom}
+    dread={game.deep.dread}
     awake={game.deep.awake}
     meets={(id) => OBJECTIVES[id].isMet(game, ME)}
   />
@@ -1267,6 +1307,27 @@
       onsail={(shipIds) => sail(choice.kind, shipIds, choice.to, choice.card)}
       onbuild={() => openBuild(choice.to)}
     />
+  {/if}
+</Dialog>
+
+<!-- Closing without an answer leaves the troops ashore and the ships in port. -->
+<Dialog open={asking !== null} label="Take the troops along?" onclose={() => (asking = null)}>
+  {#if asking}
+    {@const q = asking}
+    {@const place = tileName(game.map.tiles.find((t) => sameHex(t.hex, q.from))!)}
+    {@const ashore = garrisonAt(game, q.from)?.count ?? 0}
+    <h2 class="ask-title">Take the troops along?</h2>
+    <p class="ask-note">
+      {ashore === 1 ? 'One troop holds' : `${ashore} troops hold`} {place.toLowerCase().startsWith('your') ? place.toLowerCase() : `the ${place.toLowerCase()}`}.
+      {q.count === ashore
+        ? q.count === 1 ? 'It can come aboard.' : `All ${q.count} can come aboard.`
+        : `There is room aboard for ${q.count}; the rest stay ashore.`}
+      An island left with nobody on it stays yours, but the Drowned can walk up its beach.
+    </p>
+    <div class="menu-items">
+      <button onclick={() => answer(true)}>Take {q.count === 1 ? 'it' : q.count} aboard</button>
+      <button onclick={() => answer(false)}>Leave them ashore</button>
+    </div>
   {/if}
 </Dialog>
 
@@ -1749,6 +1810,17 @@
   .menu-items button:hover {
     border-color: var(--sun);
     background: #303b6e;
+  }
+  .ask-title {
+    margin: 0 34px 8px 0;
+    font-weight: 400;
+    font-size: 1.5rem;
+  }
+  .ask-note {
+    margin: 0 0 14px;
+    font-size: 1.05rem;
+    line-height: 1.4;
+    opacity: 0.85;
   }
   .how {
     margin: 18px 0 0;

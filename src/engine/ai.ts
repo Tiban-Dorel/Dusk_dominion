@@ -2,12 +2,12 @@ import { CARDS, type Card, type CardKind } from './cards';
 import { DEEP, DOOM_MAX, HORRORS, isWater, singers, SINGING_GROUNDS } from './deep';
 import { FACTIONS, type FactionId } from './factions';
 import {
-  buildCost, buildSites, canBuild, cardPicks, cardRoutes, cardTargets, garrisonAt, islandsHeld, islandWorth, landSites,
-  payment, readyIslands, recallable, refitSites, roomAt, routes, stats, studyProblem, toAct, troopRoom,
+  buildCost, buildSites, canBuild, cardPicks, cardRoutes, cardTargets, carriable, garrisonAt, islandsHeld, islandWorth,
+  isIslandAt, payment, readyIslands, recallable, refitSites, roomAt, routes, stats, studyProblem, toAct, troopRoom,
   type Action, type Claim, type Game, type Garrison, type PlayerId, type Port, type Ship,
 } from './game';
 import { CENTER, hexDistance, hexKey, type Hex } from './hex';
-import { ISLANDS } from './map';
+import { ISLANDS, isRisen } from './map';
 import type { ObjectiveId } from './objectives';
 import { createRng, hashSeed } from './rng';
 import { TECH_IDS, type TechId } from './tech';
@@ -104,26 +104,29 @@ export function chooseAction(game: Game): Action {
   }
 
   const options: { action: Action; outlook: Outlook }[] = [];
-  const moveTo = (ids: readonly number[], to: Hex): Outlook => ({
-    ...now,
-    ships: game.ships.map((s) => (ids.includes(s.id) ? { ...s, hex: to } : s)),
-  });
+  const moveTo = (ids: readonly number[], to: Hex, carry = false): Outlook => sailOutlook(game, me, now, ids, to, carry);
+  /** A sailing option, and the same with the troops ashore taken along when there are any. */
+  const sailings = (ids: readonly number[], to: Hex, action: (carry: boolean) => Action, coins = 0) => {
+    for (const carry of carriable(game, ids) > 0 ? [false, true] : [false]) {
+      const outlook = moveTo(ids, to, carry);
+      options.push({ action: action(carry), outlook: { ...outlook, coins: outlook.coins + coins } });
+    }
+  };
 
   // Each ship alone, and every ship that can reach a tile together.
   const moves = routes(game, 'move');
   for (const key of new Set(moves.map((m) => hexKey(m.to)))) {
     const here = moves.filter((m) => hexKey(m.to) === key);
     const to = here[0]!.to;
-    for (const { shipId } of here) options.push({ action: { type: 'move', shipIds: [shipId], to }, outlook: moveTo([shipId], to) });
+    for (const { shipId } of here) sailings([shipId], to, (carry) => ({ type: 'move', shipIds: [shipId], to, carry }));
     const all = here.map((m) => m.shipId).slice(0, roomAt(game, to));
-    if (all.length > 1) options.push({ action: { type: 'move', shipIds: all, to }, outlook: moveTo(all, to) });
+    if (all.length > 1) sailings(all, to, (carry) => ({ type: 'move', shipIds: all, to, carry }));
   }
 
   const special = FACTIONS[player.faction].action;
   for (const { shipId, to } of routes(game, 'faction')) {
-    const outlook = moveTo([shipId], to);
     const levy = special.kind === 'sail' ? special.levy : 0;
-    options.push({ action: { type: 'faction', shipId, to }, outlook: { ...outlook, coins: now.coins + levy } });
+    sailings([shipId], to, (carry) => ({ type: 'faction', shipId, to, carry }), levy);
   }
   for (const to of refitSites(game)) {
     const ship = game.ships.find((s) => s.owner === me && !s.plated && hexKey(s.hex) === hexKey(to))!;
@@ -157,22 +160,6 @@ export function chooseAction(game: Game): Action {
     }
   }
 
-  for (const at of landSites(game)) {
-    const count = game.ships.filter((s) => s.owner === me && hexKey(s.hex) === hexKey(at)).reduce((n, s) => n + s.troops, 0);
-    const held = garrisonAt(game, at);
-    const ships = game.ships.map((s) => (s.owner === me && hexKey(s.hex) === hexKey(at) ? { ...s, troops: 0 } : s));
-    const others = game.garrisons.filter((g) => hexKey(g.hex) !== hexKey(at));
-    const claims = game.claims.some((c) => c.owner === me && hexKey(c.hex) === hexKey(at))
-      ? game.claims
-      : [...game.claims.filter((c) => hexKey(c.hex) !== hexKey(at)), { owner: me, hex: at, spent: false }];
-    if (!held || held.owner === me) {
-      options.push({ action: { type: 'land', at }, outlook: { ...now, ships, claims, garrisons: [...others, { owner: me, hex: at, count: count + (held?.count ?? 0) }] } });
-    } else if (count >= held.count + 2) {
-      // An assault it expects to win, with a few troops to spare.
-      options.push({ action: { type: 'land', at }, outlook: { ...now, ships, claims, garrisons: [...others, { owner: me, hex: at, count: count - held.count }] } });
-    }
-  }
-
   const base = worth(now);
   let best: Action = { type: 'pass' };
   let bestGain = 0;
@@ -187,6 +174,45 @@ export function chooseAction(game: Game): Action {
   return best;
 }
 
+/**
+ * The board after ships sail to `to`, taking the troops ashore where they start along if `carry`. On an island the
+ * troops aboard go ashore: onto a free or friendly island they claim it; against the Drowned it expects to win only
+ * with two troops to spare, and otherwise to lose them all.
+ */
+function sailOutlook(game: Game, me: PlayerId, now: Outlook, ids: readonly number[], to: Hex, carry: boolean): Outlook {
+  const { hold } = stats(game.players[me]!);
+  let garrisons = [...now.garrisons];
+  let ships = now.ships.map((s) => ({ ...s }));
+  if (carry) {
+    for (const g of garrisons.filter((g) => g.owner === me)) {
+      let left = g.count;
+      ships = ships.map((s) => {
+        if (!ids.includes(s.id) || hexKey(s.hex) !== hexKey(g.hex) || left <= 0) return s;
+        const take = Math.min(left, hold - s.troops);
+        left -= take;
+        return { ...s, troops: s.troops + take };
+      });
+      garrisons = garrisons.map((x) => (x === g ? { ...x, count: left } : x)).filter((x) => x.count > 0);
+    }
+  }
+  ships = ships.map((s) => (ids.includes(s.id) ? { ...s, hex: to } : s));
+  const here = (s: Ship) => hexKey(s.hex) === hexKey(to);
+  const count = ships.filter((s) => s.owner === me && here(s)).reduce((n, s) => n + s.troops, 0);
+  if (count === 0 || !isIslandAt(game.map, to) || ships.some((s) => s.owner !== me && here(s))) return { ...now, ships, garrisons };
+  ships = ships.map((s) => (s.owner === me && here(s) ? { ...s, troops: 0 } : s));
+  const held = garrisons.find((g) => hexKey(g.hex) === hexKey(to));
+  const others = garrisons.filter((g) => g !== held);
+  const claimed = (): Claim[] =>
+    now.claims.some((c) => c.owner === me && hexKey(c.hex) === hexKey(to))
+      ? [...now.claims]
+      : [...now.claims.filter((c) => hexKey(c.hex) !== hexKey(to)), { owner: me, hex: to, spent: false }];
+  if (!held || held.owner === me) {
+    return { ...now, ships, claims: claimed(), garrisons: [...others, { owner: me, hex: to, count: count + (held?.count ?? 0) }] };
+  }
+  if (count >= held.count + 2) return { ...now, ships, claims: claimed(), garrisons: [...others, { owner: me, hex: to, count: count - held.count }] };
+  return { ...now, ships, garrisons };
+}
+
 const bestOf = <T>(items: readonly T[], score: (item: T) => number): T | undefined =>
   [...items].sort((a, b) => score(b) - score(a))[0];
 
@@ -195,7 +221,7 @@ const PLAY_ORDER: readonly CardKind[] = [
   'tide', 'chart', 'orders', 'parley', 'tear', 'hymnal', 'logbook', 'burn', 'index', 'wisp', 'lamplighters', 'bargain',
   'atlas', 'astrolabe', 'pearl', 'codex', 'annals', 'schematics', 'sunstone', 'elder', 'trident', 'harpoon', 'rivets',
   'levy', 'interest', 'sapphire', 'seal', 'ledger', 'charter', 'blackmail', 'grapnel', 'sheathing', 'boarding', 'deed',
-  'shipwright', 'gate', 'passage',
+  'shipwright', 'gate', 'passage', 'current', 'breeze',
 ];
 const rank = (kind: CardKind) => {
   const i = PLAY_ORDER.indexOf(kind);
@@ -225,10 +251,11 @@ function playCard(game: Game, me: PlayerId, card: Card, worth: (o: Outlook) => n
 
   if (effect.sail) {
     const base = worth(now);
-    const best = bestOf(cardRoutes(game, me, card), (r) => worth({ ...now, ships: game.ships.map((s) => (s.id === r.shipId ? { ...s, hex: r.to } : s)) }));
+    const tries = cardRoutes(game, me, card).flatMap((r) => (carriable(game, [r.shipId]) > 0 ? [false, true] : [false]).map((carry) => ({ ...r, carry })));
+    const after = (r: (typeof tries)[number]) => worth(sailOutlook(game, me, now, [r.shipId], r.to, r.carry));
+    const best = bestOf(tries, after);
     if (!best) return null;
-    const gain = worth({ ...now, ships: game.ships.map((s) => (s.id === best.shipId ? { ...s, hex: best.to } : s)) }) - base;
-    return gain > 0.5 ? { type: 'card', cardId: card.id, at: best.to, shipId: best.shipId } : null;
+    return after(best) - base > 0.5 ? { type: 'card', cardId: card.id, at: best.to, shipId: best.shipId, carry: best.carry } : null;
   }
 
   const targets = cardTargets(game, me, card);
@@ -466,6 +493,21 @@ function distanceTo(game: Game, me: PlayerId, target: ObjectiveId, fleet: readon
       return Math.max(0, 4 - Math.max(0, ...garrisons.filter((g) => g.owner === me).map((g) => g.count))) * 0.7;
     case 'scattered':
       return Math.max(0, 5 - new Set(fleet.map((s) => hexKey(s.hex))).size);
+    case 'frontier': {
+      if (claims.some((c) => c.owner === me && isRisen(c.hex))) return 0;
+      // Troops carried to the nearest island of the risen ring.
+      const shores = game.map.tiles.filter((t) => ISLANDS.has(t.terrain) && isRisen(t.hex)).map((t) => t.hex);
+      if (shores.length === 0) return 4;
+      const carriers = fleet.filter((s) => s.troops > 0);
+      const from = carriers.length > 0 ? carriers : fleet;
+      return Math.min(...from.flatMap((s) => shores.map((h) => hexDistance(s.hex, h)))) + (carriers.length > 0 ? 0 : 1.5);
+    }
+    case 'beacons': {
+      // The three ships nearest the edge, each still to reach it.
+      const gaps = fleet.map((s) => Math.max(0, game.map.radius - toCenter(s.hex))).sort((a, b) => a - b);
+      const lit = new Set(fleet.filter((s) => isRisen(s.hex)).map((s) => hexKey(s.hex))).size;
+      return gaps.slice(0, 3).reduce((n, g) => n + g, 0) + Math.max(0, 3 - fleet.length) * 2 + Math.max(0, 3 - lit);
+    }
   }
 }
 

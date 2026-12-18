@@ -5,7 +5,7 @@ import { CARDS, RARE_COUNT, type Card, type CardKind } from './cards';
 import { DEEP, HORRORS, type HorrorKind } from './deep';
 import { FACTION_IDS, type FactionId } from './factions';
 import {
-  abilityReady, applyAction, cardPicks, cardRoutes, cardTargets, embarkSites, holderOf, isLegal, landSites, newGame,
+  abilityReady, applyAction, cardPicks, cardRoutes, cardTargets, carriable, holderOf, isLegal, newGame,
   buildSites, funds, islandWorth, payment, paymentProblem, portsOf, recallable, refitSites, routes, stats, studyProblem,
   toAct,
   type Action, type Game, type Player, type PlayerId, type Ship,
@@ -75,6 +75,21 @@ describe('ports and the end', () => {
   });
 });
 
+describe('sailing cards', () => {
+  it('Fair Wind sails a ship one tile and Ghost Current up to two, with no token spent', () => {
+    const start = bare();
+    const sea = seaOf(start).find((h) => hexDistance(h, CENTER) === 2)!;
+    const game = edit(withShips(start, [0, sea]), { hand: hand('breeze', 'current') });
+    const reach = (kind: CardKind) => cardRoutes(game, 0, game.players[0]!.hand.find((c) => c.kind === kind)!).map((r) => hexDistance(sea, r.to));
+    expect(Math.max(...reach('breeze'))).toBe(1);
+    expect(Math.max(...reach('current'))).toBe(2);
+    const to = hexNeighbors(sea).find((h) => isSea(game, h))!;
+    const after = play(game, 100, { at: to, shipId: 1 });
+    expect(after.ships[0]!.hex).toEqual(to);
+    expect(after.players[0]!.tokens.action).toBe(game.players[0]!.tokens.action);
+  });
+});
+
 describe('troops', () => {
   const start = bare();
   const home = portsOf(start, 0)[0]!;
@@ -97,17 +112,19 @@ describe('troops', () => {
     expect(both.players[0]!.coins).toBe(0);
   });
 
-  it('land on islands free of horrors and claim them, and the claim stays when everyone leaves', () => {
-    let game = withShips(start, [0, island, { troops: 2 }], horror('kraken', CENTER));
-    expect(landSites(game)).toEqual([island]);
-    expect(landSites(withShips(start, [0, sea, { troops: 2 }]))).toEqual([]);
-    expect(landSites(withShips(start, [0, island, { troops: 2 }], horror('cultist', island)))).toEqual([]);
-    game = applyAction(game, { type: 'land', at: island });
+  it('go ashore by themselves on islands free of horrors and claim them, and the claim stays when everyone leaves', () => {
+    let game = withShips(start, [0, sea, { troops: 2 }], horror('kraken', CENTER));
+    game = applyAction(game, { type: 'move', shipIds: [1], to: island });
     expect(game.garrisons).toEqual([{ owner: 0, hex: island, count: 2 }]);
     expect(game.ships[0]!.troops).toBe(0);
     expect(game.claims).toEqual([{ owner: 0, hex: island, spent: false }]);
+    // Only one token went: to sail. Landing is free.
+    expect(game.players[0]!.tokens.action).toBe(start.players[0]!.tokens.action - 1);
     const away = { ...game, ships: game.ships.map((s) => (s.owner === 0 ? { ...s, hex: sea } : s)), garrisons: [] };
     expect(holderOf(away, island)).toBe(0);
+    // At sea they stay aboard.
+    const back = applyAction(withShips(start, [0, island, { troops: 2 }]), { type: 'move', shipIds: [1], to: sea });
+    expect(back.ships[0]!.troops).toBe(2);
   });
 
   it('lose their island to the Drowned when nobody is left to hold it', () => {
@@ -124,20 +141,24 @@ describe('troops', () => {
     expect(held.claims).toEqual([{ owner: 0, hex: island, spent: false }]);
   });
 
-  it('go back aboard from their garrison', () => {
+  it('sail along from their garrison when asked, as many as fit, and stay ashore when not', () => {
     const game = withShips({ ...start, garrisons: [{ owner: 0, hex: island, count: 3 }] }, [0, island]);
-    expect(embarkSites(game)).toEqual([island]);
-    const after = applyAction(game, { type: 'embark', at: island });
-    expect(after.ships[0]!.troops).toBe(2);
-    expect(after.garrisons).toEqual([{ owner: 0, hex: island, count: 1 }]);
+    expect(carriable(game, [1])).toBe(2);
+    const taken = applyAction(game, { type: 'move', shipIds: [1], to: sea, carry: true });
+    expect(taken.ships[0]!.troops).toBe(2);
+    expect(taken.garrisons).toEqual([{ owner: 0, hex: island, count: 1 }]);
+    const left = applyAction(game, { type: 'move', shipIds: [1], to: sea, carry: false });
+    expect(left.ships[0]!.troops).toBe(0);
+    expect(left.garrisons).toEqual([{ owner: 0, hex: island, count: 3 }]);
+    expect(carriable(withShips(start, [0, island]), [1])).toBe(0);
   });
 
   it('fight the Drowned ashore, who hit one lower on their own beach, and the survivors hold the island', () => {
     const outcomes = new Set<PlayerId>();
     for (let turn = 0; turn < 60; turn++) {
-      const game = withShips({ ...start, turn, garrisons: [{ owner: DEEP, hex: island, count: 2 }] }, [0, island, { troops: 2 }]);
+      const game = withShips({ ...start, turn, garrisons: [{ owner: DEEP, hex: island, count: 2 }] }, [0, sea, { troops: 2 }]);
       expect(holderOf(game, island)).toBe(DEEP);
-      const after = applyAction(game, { type: 'land', at: island });
+      const after = applyAction(game, { type: 'move', shipIds: [1], to: island });
       const battle = after.battle!;
       expect(battle.kind).toBe('land');
       expect(battle.combatants).toHaveLength(4);
@@ -395,7 +416,7 @@ describe('the captain AI', () => {
       expect(game).toEqual(run(seed).game);
       u.forEach((t) => used.add(t));
     }
-    expect([...used]).toEqual(expect.arrayContaining(['land', 'faction', 'build', 'buy', 'move', 'card', 'deep']));
+    expect([...used]).toEqual(expect.arrayContaining(['faction', 'build', 'buy', 'move', 'card', 'deep']));
   }, 60_000);
 });
 

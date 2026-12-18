@@ -60,7 +60,7 @@
       {/each}
     </ul>
   {:else}
-    <p class="note">You have no islands ready to spend: land troops on an island to claim it.</p>
+    <p class="note">You have no islands ready to spend: sail troops to an island to claim it.</p>
   {/if}
   <p class="sum">
     {#if cost === 0}

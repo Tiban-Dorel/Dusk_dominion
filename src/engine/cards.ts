@@ -12,7 +12,7 @@ import type { Rng } from './rng';
  */
 export type CardKind =
   // Starting deck
-  | 'charter' | 'conduct' | 'marque'
+  | 'charter' | 'conduct' | 'marque' | 'breeze' | 'current'
   // One per faction
   | 'wisp' | 'ledger' | 'logbook' | 'rivets'
   // The market
@@ -59,9 +59,10 @@ export interface TurnEffect {
   /** Plates a ship on the tile the card is played on. */
   readonly plate?: boolean;
   /**
-   * One ship sails, free: through the wisp gate to a port of the player or next to one, or up to two tiles.
+   * One ship sails, free: through the wisp gate to a port of the player or next to one, up to two tiles ('passage'),
+   * or one tile ('breeze').
    */
-  readonly sail?: 'gate' | 'passage';
+  readonly sail?: 'gate' | 'passage' | 'breeze';
   /** Launches a ship, free, in the port the card is played on. */
   readonly ship?: boolean;
   /**
@@ -104,6 +105,12 @@ export const CARDS: Record<CardKind, CardInfo> = {
     text: 'Play when a battle starts. The first hit against you is blocked.', edge: { shields: 1 } }),
   marque: card({ kind: 'marque', name: 'Letter of Marque', tag: 'Battle: extra die', when: 'battle', cost: 0,
     text: 'Play when a battle starts. You roll one extra die in the first throw.', edge: { extraDice: 1 } }),
+  breeze: card({ kind: 'breeze', name: 'Fair Wind', tag: 'Sail 1, free', when: 'turn', cost: 0,
+    text: 'The wind comes round behind you, just this once. One of your ships sails one tile, free: no action token.',
+    effect: { sail: 'breeze' } }),
+  current: card({ kind: 'current', name: 'Ghost Current', tag: 'Sail 2, free', when: 'turn', cost: 0,
+    text: 'A cold current that runs against the wind, and pulls. One of your ships sails up to two tiles, free: no action token.',
+    effect: { sail: 'passage' } }),
 
   wisp: card({ kind: 'wisp', name: 'Bottled Wisp', tag: 'Gain an action', when: 'turn', cost: 0, affinity: 'lantern',
     text: 'The wisp in the jar knows a shortcut. Gain an action token for this year.', effect: { tokens: 1 } }),
@@ -245,10 +252,13 @@ export interface Card {
 
 export const FACTION_CARD: Record<FactionId, CardKind> = { lantern: 'wisp', tithe: 'ledger', archive: 'logbook', leviathan: 'rivets' };
 
-/** The ten cards each player starts with. */
+/** The cards each player starts with. */
 export const starterKinds = (faction: FactionId): CardKind[] => [
   FACTION_CARD[faction],
-  ...Array<CardKind>(7).fill('charter'),
+  ...Array<CardKind>(6).fill('charter'),
+  'breeze',
+  'breeze',
+  'current',
   'conduct',
   'marque',
 ];

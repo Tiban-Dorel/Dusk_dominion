@@ -159,6 +159,18 @@ const ARCANA: Record<CardKind, string> = {
     `<path d="M38 108V74a12 12 0 0 1 24 0v34" fill="#fff6e0" opacity=".45"/>` +
     `<path d="M50 74c5 7 6 11 6 14a6 6 0 0 1-12 0c0-3 1-7 6-14Z" fill="${SUN}"/>` +
     `<path d="M22 110q7-5 14 0t14 0 14 0 14 0" ${S}/>`,
+  // A full sail bellied by three gusts from behind.
+  breeze:
+    `<path d="M22 66q8-4 14 0M20 76q9-4 16 0M22 86q8-4 14 0" ${S}/>` +
+    `<path d="M50 54v46M50 56q22 14 0 36Z" fill="#f3e3c4" stroke="${PALE}" stroke-width="1.4" stroke-linejoin="round"/>` +
+    `<path d="M32 100h38l-6 7H38Z" fill="#453457" stroke="${PALE}" stroke-width="1.2"/>` +
+    `<path d="M24 112q6-4 12 0t12 0 12 0 12 0 12 0" ${S}/>`,
+  // A pale current spiralling under a small hull.
+  current:
+    `<path d="M38 62h26l-4 6H42Z" fill="#453457" stroke="${PALE}" stroke-width="1.2"/>` +
+    `<path d="M51 62V48l10 10H51" fill="#f3e3c4" stroke="${PALE}" stroke-width="1.2" stroke-linejoin="round"/>` +
+    `<path d="M50 104a14 14 0 1 1 14-14 9 9 0 1 1-9-9 5 5 0 1 1-5 5" fill="none" stroke="#8fe3d0" stroke-width="2" stroke-linecap="round" opacity=".85"/>` +
+    `<path d="M22 76q6-4 12 0M66 76q6-4 12 0" ${S}/>`,
   // A dark sail under a sliver of moon.
   passage:
     `<path d="M66 48a10 10 0 1 0 6 16 8 8 0 0 1-6-16Z" fill="${PALE}"/>` +

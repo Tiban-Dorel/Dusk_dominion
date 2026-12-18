@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { BROKEN_WARD_DOOM, DOOM_MAX, SLEEPER_STORY } from '../engine/deep';
+  import { BROKEN_WARD_DOOM, DOOM_MAX, DREADS, SLEEPER_STORY } from '../engine/deep';
   import { WIN_POINTS } from '../engine/game';
   import { OBJECTIVES, type ObjectiveId } from '../engine/objectives';
   import { BROKEN_WARD_ICON, WARD_ICON } from '../render/deep';
@@ -13,11 +13,13 @@
     deadlines: Readonly<Partial<Record<ObjectiveId, number>>>;
     year: number;
     doom: number;
+    /** Marks of the doom track whose despair has come. */
+    dread: number;
     awake: boolean;
     /** Whether the player meets a ward right now. */
     meets: (id: ObjectiveId) => boolean;
   }
-  let { revealed, hidden, sealed, broken, deadlines, year, doom, awake, meets }: Props = $props();
+  let { revealed, hidden, sealed, broken, deadlines, year, doom, dread, awake, meets }: Props = $props();
 
   /** Open wards first, the most urgent on top; then sealed, then broken. */
   const order = (id: ObjectiveId) => (sealed.includes(id) ? 1000 : broken.includes(id) ? 2000 : (deadlines[id] ?? 999));
@@ -41,6 +43,10 @@
   <span class="num">{WIN_POINTS}</span> to win. Doom stands at <span class="num">{doom}</span> of
   <span class="num">{DOOM_MAX}</span>{#if awake}: <b class="woke">the Sleeper is awake</b>{/if}.
 </p>
+<!-- What despair brings stays a secret until it comes. -->
+{#each DREADS.slice(0, dread) as mark (mark.id)}
+  <p class="rule"><b>{mark.title}.</b> {mark.ever}</p>
+{/each}
 
 <ul>
   {#each wards as id (id)}

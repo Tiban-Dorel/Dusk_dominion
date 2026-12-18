@@ -3,7 +3,7 @@ export type FactionId = 'lantern' | 'tithe' | 'archive' | 'leviathan';
 export const FACTION_IDS: readonly FactionId[] = ['lantern', 'tithe', 'archive', 'leviathan'];
 
 export interface Tokens {
-  /** Spent to move, build, recruit or land. Back to full at the start of each year. */
+  /** Spent to move, build or recruit. Back to full at the start of each year. */
   readonly action: number;
   /** The most ships the player may have on one tile. */
   readonly fleet: number;
