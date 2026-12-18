@@ -5,13 +5,11 @@
   interface Props {
     known: readonly TechId[];
     lore: number;
-    /** Technologies the player may still study this year; 0 outside the market. */
-    studiesLeft: number;
     /** Why a technology cannot be studied, or null if it can; absent when only looking. */
     problem?: (id: TechId) => string | null;
     onstudy?: (id: TechId) => void;
   }
-  let { known, lore, studiesLeft, problem, onstudy }: Props = $props();
+  let { known, lore, problem, onstudy }: Props = $props();
 
   const branches = Object.keys(BRANCHES) as Branch[];
   const inBranch = (branch: Branch) => TECH_IDS.filter((id) => TECHS[id].branch === branch).sort((a, b) => TECHS[a].tier - TECHS[b].tier);
@@ -24,11 +22,7 @@
 
 <div class="head">
   <span class="lore"><svg viewBox="0 0 48 48" aria-hidden="true">{@html LORE_ICON}</svg><span class="num">{lore}</span> lore</span>
-  {#if onstudy}
-    <span class="left">
-      {studiesLeft > 0 ? `You may study ${studiesLeft === 1 ? 'one more' : studiesLeft} this year` : 'No more studies this year'}
-    </span>
-  {/if}
+  <span class="left">{onstudy ? 'Study as much as your lore allows' : 'Study at sea, on your turn'}</span>
 </div>
 
 <div class="tree">
@@ -38,7 +32,7 @@
       {#each inBranch(branch) as id (id)}
         {@const tech = TECHS[id]}
         {@const s = state(id)}
-        {@const why = problem?.(id) ?? 'Only in the market.'}
+        {@const why = problem?.(id) ?? 'Studied at sea, on your turn.'}
         <div class="node {s}">
           <div class="title">
             <span class="name">{tech.name}</span>

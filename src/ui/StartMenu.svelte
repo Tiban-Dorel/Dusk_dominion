@@ -1,6 +1,7 @@
 <script lang="ts">
   import { CARDS, FACTION_CARD } from '../engine/cards';
   import { FACTION_IDS, FACTIONS, type FactionId } from '../engine/factions';
+  import { DOOM_MAX, SLEEPER_STORY } from '../engine/deep';
   import { WIN_POINTS } from '../engine/game';
   import { FACTION_ART } from '../render/factions';
 
@@ -16,9 +17,11 @@
 
 <main>
   <h1>Dusk Dominion</h1>
+  <p class="lead">{SLEEPER_STORY.text}</p>
   <p class="lead">
-    Three fleets, one sea. Hold islands, land your troops, study the deep, and be the first to
-    <span class="num">{WIN_POINTS}</span> victory points. Your two rivals take the factions you leave.
+    Seal <span class="num">{WIN_POINTS}</span> wards before doom reaches <span class="num">{DOOM_MAX}</span>. Hunt the
+    Choir's ships, burn their shrines, and keep them from singing at the temples. If Ommoth wakes, you have one year to
+    sink it. Choose who answers the call.
   </p>
 
   <div class="choices" role="radiogroup" aria-label="Choose your faction">

@@ -21,9 +21,14 @@
     ontokendown: (token: 'move' | 'faction', e: PointerEvent) => void;
     ontokenclick: (token: 'move' | 'faction', e: MouseEvent) => void;
     onpass: () => void;
+    /** True when the lore in hand is enough to study something now. */
+    canStudy?: boolean;
+    /** Opens the technologies. */
+    onlore?: () => void;
   }
   let {
     faction, tokens, coins, lore, year, armed, factionActionUsed, ready, hasMoves, onfaction, ontokendown, ontokenclick, onpass,
+    canStudy = false, onlore,
   }: Props = $props();
 
   let tokenButton: HTMLButtonElement;
@@ -107,12 +112,18 @@
   </div>
 
   {#if lore > 0}
-    <div class="purse" aria-label="Lore: {lore}" role="status" title="Lore, spent on technologies in the market">
+    <button
+      class="purse lore-button"
+      class:ready={canStudy}
+      aria-label="Lore: {lore}.{canStudy ? ' Enough to study a technology.' : ''} Show technologies."
+      title={canStudy ? 'Enough lore to study: tap to open the technologies' : 'Lore, spent on technologies'}
+      onclick={onlore}
+    >
       <span class="disc">
         <svg viewBox="0 0 48 48" aria-hidden="true">{@html LORE_ICON}</svg>
       </span>
       {#key lore}<span class="coins lore num">{lore}</span>{/key}
-    </div>
+    </button>
   {/if}
 
   <button
@@ -274,6 +285,35 @@
   }
   .coins.lore {
     color: #d9b8f0;
+  }
+  .lore-button {
+    padding: 2px 8px 2px 4px;
+    border: 1px solid transparent;
+    border-radius: 20px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .lore-button:hover,
+  .lore-button:focus-visible {
+    border-color: #d9b8f0;
+    outline: none;
+  }
+  .lore-button.ready {
+    border-color: #d9b8f0;
+    animation: beckon 1.6s ease-in-out infinite;
+  }
+  @keyframes beckon {
+    50% {
+      box-shadow: 0 0 14px #c79be0aa;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .lore-button.ready {
+      animation: none;
+    }
   }
   .coins {
     color: #ffd77a;

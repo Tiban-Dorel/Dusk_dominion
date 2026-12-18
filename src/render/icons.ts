@@ -33,10 +33,6 @@ export const FLEET_ICON =
   `<path d="M26 9c9 7 14 15 17 24q-9 2-17 0c3-8 3-16 0-24Z" fill="${PALETTE.shoalMid}"/>` +
   `<path d="M5 37h38c-3 5-6 7-9 7H14c-4 0-7-3-9-7Z" fill="${PALETTE.foam}"/>`;
 
-/** A crescent moon holding a star. */
-export const STRATEGY_ICON =
-  `<path d="M28 5a19 19 0 1 0 15 27A16 16 0 0 1 28 5Z" fill="#c79be0"/>` +
-  `<path d="m35 11 2.2 5.8L43 19l-5.8 2.2L35 27l-2.2-5.8L27 19l5.8-2.2Z" fill="${PALETTE.foam}"/>`;
 
 /** A crown: victory points, and the place on the map that gives one. */
 export const CROWN =

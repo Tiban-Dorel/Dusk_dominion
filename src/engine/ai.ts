@@ -1,8 +1,9 @@
 import { CARDS, type Card, type CardKind } from './cards';
+import { DEEP, DOOM_MAX, HORRORS, isWater, singers, SINGING_GROUNDS } from './deep';
 import { FACTIONS, type FactionId } from './factions';
 import {
   buildSites, cardPicks, cardRoutes, cardTargets, garrisonAt, islandsHeld, landSites, recallable, recruitSites,
-  refitSites, richestRival, roomAt, routes, stats, studyProblem, toAct,
+  refitSites, roomAt, routes, stats, studyProblem, toAct,
   type Action, type Game, type Garrison, type PlayerId, type Port, type Ship,
 } from './game';
 import { CENTER, hexDistance, hexKey, type Hex } from './hex';
@@ -12,17 +13,23 @@ import { createRng, hashSeed } from './rng';
 import { TECH_IDS, type TechId } from './tech';
 
 /**
- * The rivals' minds. Each year an AI picks one face-up objective it has not scored and works toward it, while keeping
- * an eye on islands, coins, its ports and fights it can win. It never looks at the dice before they are thrown, nor at
- * anyone's hand, and the same game always plays out the same way.
+ * A captain's mind, for a seat nobody is playing: the balance harness puts one in the player's chair. Each year it works
+ * toward the open ward that breaks soonest, while keeping an eye on islands, coins, its ports, the Deep's shrines and
+ * fights it can win. It never looks at the dice before they are thrown, and the same game always plays out the same way.
+ *
+ * The Deep has no mind to speak of: its moves are rules, and the engine makes them. Asked for the Deep's move, this
+ * only says to let it stir.
  */
 
-/** The objective the AI works toward this year, or null if it has scored them all. */
+/** The ward the AI works toward this year, or null if none is open. */
 export function targetOf(game: Game, player: PlayerId): ObjectiveId | null {
   const scored = game.players[player]!.scored;
-  const open = game.revealed.filter((id) => !scored.includes(id));
+  const open = game.revealed.filter((id) => !scored.includes(id) && !game.broken.includes(id));
   if (open.length === 0) return null;
-  return open[createRng(hashSeed(game.map.seed, game.year, player, 0x7a)).int(0, open.length - 1)]!;
+  const due = (id: ObjectiveId) => game.deadlines[id] ?? Infinity;
+  const soonest = Math.min(...open.map(due));
+  const pressing = open.filter((id) => due(id) === soonest);
+  return pressing[createRng(hashSeed(game.map.seed, game.year, player, 0x7a)).int(0, pressing.length - 1)]!;
 }
 
 /** What the AI imagines the board will look like after an action. Battles are only guessed at. */
@@ -30,7 +37,6 @@ interface Outlook {
   readonly ships: readonly Ship[];
   readonly garrisons: readonly Garrison[];
   readonly coins: number;
-  readonly rivalCoins: number;
   /** Worth that the board does not show, such as a good card back in hand. */
   readonly bonus?: number;
 }
@@ -41,24 +47,28 @@ const WEIGHT = {
   /** Per island held, since each pays every year. */
   island: 2.2,
   coin: 1.2,
-  /** Keeping coins from the richest rival. */
-  rivalCoin: 0.6,
   ship: 3,
   /** Per troop, aboard or ashore. */
   troop: 0.7,
   plate: 1.5,
   /** Per port of its own: where it builds, and what keeps it in the game. */
   port: 5,
-  /** Per rival port still standing. */
-  rivalPort: 2.5,
-  /** A port of its own with no ship in it and a rival close by. */
+  /** Per shrine of the Choir still standing: each adds doom every year. */
+  shrine: 6,
+  /** Per temple where the Choir sings, adding doom. */
+  singer: 3,
+  /** Per island the Drowned hold. */
+  drowned: 1.5,
+  /** A port of its own with no ship in it and a horror close by. */
   exposed: 2.5,
-  /** Per ship of difference in a fight about to happen. */
+  /** Per point of strength of difference in a fight about to happen. */
   odds: 3,
   /** Losing every ship, which can lose the game. */
   ruin: 30,
-  /** Sinking every ship of a portless rival, which knocks them out. */
-  conquest: 18,
+  /** Per ship of its own within a kraken's reach on open water, and not outnumbering it. */
+  hunted: 1.2,
+  /** Per tile between its nearest ship and the nearest shrine or singing Choir ship: it goes after them. */
+  pursuit: 0.9,
 };
 
 /** Some indecision, so it does not always pick the same of two equal moves. */
@@ -66,18 +76,26 @@ const NOISE = 0.6;
 
 export function chooseAction(game: Game): Action {
   const me = toAct(game);
+  if (me === DEEP) return { type: 'deep' };
   if (game.standoff) return choosePledge(game, me);
   const rng = createRng(hashSeed(game.map.seed, game.turn, 0xa1));
   if (game.phase === 'market') return chooseMarket(game, me, rng.next());
   const target = targetOf(game, me);
   const player = game.players[me]!;
-  const now: Outlook = { ships: game.ships, garrisons: game.garrisons, coins: player.coins, rivalCoins: richestRival(game, me)?.coins ?? 0 };
+  const now: Outlook = { ships: game.ships, garrisons: game.garrisons, coins: player.coins };
   const worth = (outlook: Outlook) => value(game, me, target, outlook);
 
+  // Lore is spent the moment there is enough of it.
+  const tech = TECH_ORDER[player.faction].find((id) => studyProblem(game, id) === null);
+  if (tech) return { type: 'study', techId: tech };
+
   // Cards cost nothing to play and are discarded at the end of the year anyway, so it plays every one that helps.
+  // A pact with the Deep is only worth it while the Sleeper is far from waking.
   const hand = [...player.hand].sort((a, b) => rank(a.kind) - rank(b.kind));
   for (const card of hand) {
     if (cardTargets(game, me, card)?.length === 0) continue;
+    const doom = CARDS[card.kind].effect?.doom ?? 0;
+    if (doom > 0 && game.deep.doom + doom > DOOM_MAX - 4) continue;
     const action = playCard(game, me, card, worth, now);
     if (action) return action;
   }
@@ -101,8 +119,8 @@ export function chooseAction(game: Game): Action {
   const special = FACTIONS[player.faction].action;
   for (const { shipId, to } of routes(game, 'faction')) {
     const outlook = moveTo([shipId], to);
-    const taken = special.kind === 'sail' ? Math.min(special.levy, now.rivalCoins) : 0;
-    options.push({ action: { type: 'faction', shipId, to }, outlook: { ...outlook, coins: now.coins + taken, rivalCoins: now.rivalCoins - taken } });
+    const levy = special.kind === 'sail' ? special.levy : 0;
+    options.push({ action: { type: 'faction', shipId, to }, outlook: { ...outlook, coins: now.coins + levy } });
   }
   for (const to of refitSites(game)) {
     const ship = game.ships.find((s) => s.owner === me && !s.plated && hexKey(s.hex) === hexKey(to))!;
@@ -163,9 +181,10 @@ const bestOf = <T>(items: readonly T[], score: (item: T) => number): T | undefin
 
 /** Cards that draw or give actions first, so the cards they bring can be played too; launching and sailing last. */
 const PLAY_ORDER: readonly CardKind[] = [
-  'tide', 'chart', 'orders', 'parley', 'logbook', 'burn', 'index', 'wisp', 'lamplighters', 'atlas', 'astrolabe', 'pearl',
-  'codex', 'annals', 'schematics', 'rivets', 'levy', 'interest', 'sapphire', 'seal', 'ledger', 'charter', 'blackmail',
-  'grapnel', 'sheathing', 'boarding', 'deed', 'shipwright', 'gate', 'passage',
+  'tide', 'chart', 'orders', 'parley', 'tear', 'hymnal', 'logbook', 'burn', 'index', 'wisp', 'lamplighters', 'bargain',
+  'atlas', 'astrolabe', 'pearl', 'codex', 'annals', 'schematics', 'sunstone', 'elder', 'trident', 'harpoon', 'rivets',
+  'levy', 'interest', 'sapphire', 'seal', 'ledger', 'charter', 'blackmail', 'grapnel', 'sheathing', 'boarding', 'deed',
+  'shipwright', 'gate', 'passage',
 ];
 const rank = (kind: CardKind) => {
   const i = PLAY_ORDER.indexOf(kind);
@@ -207,9 +226,19 @@ function playCard(game: Game, me: PlayerId, card: Card, worth: (o: Outlook) => n
     // A port is best where ships are wanted: near the centre. A new ship is judged like a build.
     if (effect.port) return -hexDistance(at, CENTER);
     if (effect.ship) return worth({ ...now, ships: [...game.ships, { id: game.nextShipId, owner: me, hex: at, troops: 0, plated: false }] });
-    // Troops and plating go where the fighting is likeliest: nearest a rival.
-    const rivals = game.ships.filter((s) => s.owner !== me);
-    return -Math.min(99, ...rivals.map((s) => hexDistance(s.hex, at)));
+    // A strike goes for the Sleeper, or else where it can sink the most.
+    if (effect.smite) {
+      const here = game.ships.filter((s) => s.owner === DEEP && hexKey(s.hex) === hexKey(at));
+      if (here.some((s) => s.horror === 'sleeper')) return 100;
+      const hp = here.map((s) => s.hp ?? HORRORS[s.horror ?? 'cultist'].hp).sort((a, b) => a - b);
+      let left = effect.smite;
+      let sunk = 0;
+      for (const h of hp) if (left >= h) { left -= h; sunk++; }
+      return sunk * 10 + Math.min(left, garrisonAt(game, at)?.count ?? 0);
+    }
+    // Troops and plating go where the fighting is likeliest: nearest a horror, or the Drowned.
+    const foes = [...game.ships.filter((s) => s.owner === DEEP).map((s) => s.hex), ...game.garrisons.filter((g) => g.owner === DEEP).map((g) => g.hex)];
+    return -Math.min(99, ...foes.map((h) => hexDistance(h, at)));
   };
   const at = bestOf(targets, score)!;
   return with_({ type: 'card', cardId: card.id, at });
@@ -224,13 +253,11 @@ const TECH_ORDER: Record<FactionId, readonly TechId[]> = {
 };
 
 /**
- * Studies a technology whenever it can, then buys the card it wants most among those it can afford, keeping enough to
+ * Buys the card it wants most among those it can afford, keeping enough to
  * build while its fleet is small. Lore is rare, so it reaches for lore cards while its tree is unfinished.
  */
 function chooseMarket(game: Game, me: PlayerId, luck: number): Action {
   const player = game.players[me]!;
-  const tech = TECH_ORDER[player.faction].find((id) => studyProblem(game, id) === null);
-  if (tech) return { type: 'study', techId: tech };
   const fleet = game.ships.filter((s) => s.owner === me).length;
   const budget = player.coins - (fleet < 3 ? stats(player).buildCost : 0);
   const learning = player.techs.length < TECH_IDS.length;
@@ -240,6 +267,9 @@ function chooseMarket(game: Game, me: PlayerId, luck: number): Action {
       info.cost +
       (targetOf(game, me) === 'armada' && c.kind === 'shipwright' ? 3 : 0) +
       (info.rare && learning ? 3 : 0) +
+      // Pacts and cursed gold grow less tempting as the Sleeper nears waking.
+      ((info.effect?.doom ?? 0) > 0 ? -game.deep.doom / 2 : 0) +
+      (info.effect?.curse ? -1 : 0) +
       (info.affinity === player.faction ? 1 : 0) +
       luck * 0.5
     );
@@ -248,71 +278,112 @@ function chooseMarket(game: Game, me: PlayerId, luck: number): Action {
   return affordable[0] ? { type: 'buy', cardId: affordable[0].id } : { type: 'done' };
 }
 
-/** Ports still standing on the outlook: one with a rival's ships on it and none of its owner's falls. */
-function standing(game: Game, ships: readonly Ship[]): Port[] {
+/** Ports still standing on the outlook: one with another owner's ships on it and none of its owner's burns. */
+function standing(game: Game, ships: readonly Ship[], garrisons: readonly Garrison[]): Port[] {
   return game.ports.filter((port) => {
     const here = ships.filter((s) => hexKey(s.hex) === hexKey(port.hex));
-    return here.some((s) => s.owner === port.owner) || !here.some((s) => s.owner !== port.owner);
+    if (here.some((s) => s.owner === port.owner) || !here.some((s) => s.owner !== port.owner)) return true;
+    // The Drowned guard their shrine.
+    return port.owner === DEEP && garrisons.some((g) => g.owner === DEEP && hexKey(g.hex) === hexKey(port.hex));
   });
 }
 
+/** How much a unit counts for in a fight: a horror by its dice and toughness. */
+const strength = (s: Ship): number => {
+  if (!s.horror) return 1 + (s.plated ? 0.5 : 0);
+  const info = HORRORS[s.horror];
+  return info.dice * (1 + info.sharpen * 0.3) * (0.5 + 0.5 * (s.hp ?? info.hp));
+};
+
 function value(game: Game, me: PlayerId, target: ObjectiveId | null, outlook: Outlook): number {
-  // Ships in a fight they do not outnumber are counted as lost: it hopes for nothing from them.
+  // In a fight it is at least even in, it counts on winning; in one it is outmatched in, on losing.
+  const odds = (hex: Hex) => {
+    const here = outlook.ships.filter((o) => hexKey(o.hex) === hexKey(hex));
+    const ours = here.filter((o) => o.owner === me).reduce((n, o) => n + strength(o), 0);
+    const theirs = here.filter((o) => o.owner !== me).reduce((n, o) => n + strength(o), 0);
+    return { ours, theirs };
+  };
   const mine = outlook.ships.filter((s) => {
     if (s.owner !== me) return false;
-    const here = outlook.ships.filter((o) => hexKey(o.hex) === hexKey(s.hex));
-    const ours = here.filter((o) => o.owner === me).length;
-    return ours === here.length || ours > here.length - ours;
+    const { ours, theirs } = odds(s.hex);
+    return theirs === 0 || ours >= theirs;
   });
-  const ports = standing(game, outlook.ships);
-  const board = { map: game.map, ships: [...mine, ...outlook.ships.filter((s) => s.owner !== me)], garrisons: outlook.garrisons, ports };
+  const deep = outlook.ships.filter((s) => {
+    if (s.owner !== DEEP) return false;
+    const { ours, theirs } = odds(s.hex);
+    return ours === 0 || ours < theirs;
+  });
+  const ports = standing(game, [...mine, ...deep], outlook.garrisons);
+  const board = { map: game.map, ships: [...mine, ...deep], garrisons: outlook.garrisons, ports };
   const held = islandsHeld(board, me);
   const troops = mine.reduce((n, s) => n + s.troops, 0) + outlook.garrisons.filter((g) => g.owner === me).reduce((n, g) => n + g.count, 0);
   const ownPorts = ports.filter((p) => p.owner === me);
   const exposed = ownPorts.filter(
-    (p) =>
-      !mine.some((s) => hexKey(s.hex) === hexKey(p.hex)) &&
-      outlook.ships.some((s) => s.owner !== me && hexDistance(s.hex, p.hex) <= 1),
+    (p) => !mine.some((s) => hexKey(s.hex) === hexKey(p.hex)) && deep.some((s) => hexDistance(s.hex, p.hex) <= 2),
   ).length;
+  const krakens = deep.filter((s) => s.horror === 'kraken');
+  const hunted = mine.filter((s) => {
+    if (!isWater(game.map, s.hex)) return false;
+    const near = krakens.filter((k) => hexDistance(k.hex, s.hex) <= 1);
+    const ours = mine.filter((o) => hexKey(o.hex) === hexKey(s.hex)).reduce((n, o) => n + strength(o), 0);
+    return near.some((k) => strength(k) >= ours);
+  }).length;
   return (
     -WEIGHT.objective * (target ? distanceTo(game, me, target, mine, outlook.garrisons, outlook.coins) : 0) +
     WEIGHT.island * held.length * stats(game.players[me]!).islandPay +
-    WEIGHT.coin * outlook.coins -
-    WEIGHT.rivalCoin * outlook.rivalCoins +
+    WEIGHT.coin * outlook.coins +
     WEIGHT.ship * mine.length +
     WEIGHT.troop * troops +
     WEIGHT.plate * mine.filter((s) => s.plated).length +
     WEIGHT.port * ownPorts.length -
-    WEIGHT.rivalPort * ports.filter((p) => p.owner !== me).length -
-    WEIGHT.exposed * exposed +
+    WEIGHT.shrine * ports.filter((p) => p.owner === DEEP).length -
+    WEIGHT.singer * singers(board).length -
+    WEIGHT.drowned * outlook.garrisons.filter((g) => g.owner === DEEP).length -
+    WEIGHT.exposed * exposed -
+    WEIGHT.hunted * hunted -
+    WEIGHT.pursuit * pursuit(mine, ports, board) +
     fights(outlook.ships, me, ports) +
     (outlook.bonus ?? 0)
   );
 }
 
 /**
- * Fights the outlook would start. Each counts for the ships it is likely to sink and lose, and far more when a whole
- * fleet is at stake with no port to rebuild from, since that knocks a player out. It fears losing more than it likes
- * winning.
+ * Tiles from its nearest ship to the nearest shrine or singing Choir ship, or 0 if there are none. Once the Sleeper is
+ * awake, the distance of every ship to the Maw instead, and counting for more: the whole fleet must get there.
+ */
+function pursuit(mine: readonly Ship[], ports: readonly Port[], board: Parameters<typeof singers>[0]): number {
+  if (mine.length === 0) return 0;
+  const sleeper = board.ships.find((s) => s.horror === 'sleeper');
+  if (sleeper) return 3 * mine.reduce((n, s) => n + hexDistance(s.hex, sleeper.hex), 0);
+  const quarry = [...ports.filter((p) => p.owner === DEEP).map((p) => p.hex), ...singers(board)];
+  if (quarry.length === 0) return 0;
+  return Math.min(...mine.flatMap((s) => quarry.map((h) => hexDistance(s.hex, h))));
+}
+
+/**
+ * Fights the outlook would start. Each counts for the strength it is likely to sink and lose, and its bounty, and far
+ * more when the whole fleet is at stake with no port to rebuild from, since that loses the game. It fears losing more
+ * than it likes winning.
  */
 function fights(ships: readonly Ship[], me: PlayerId, ports: readonly Port[]): number {
   let total = 0;
-  const fleet = (owner: PlayerId) => ships.filter((s) => s.owner === owner).length;
-  const portless = (owner: PlayerId) => !ports.some((p) => p.owner === owner);
+  const fleet = ships.filter((s) => s.owner === me).length;
+  const portless = !ports.some((p) => p.owner === me);
   for (const key of new Set(ships.map((s) => hexKey(s.hex)))) {
     const here = ships.filter((s) => hexKey(s.hex) === key);
     const ours = here.filter((s) => s.owner === me);
     const theirs = here.filter((s) => s.owner !== me);
     if (ours.length === 0 || theirs.length === 0) continue;
-    const strength = (side: readonly Ship[]) => side.length + side.filter((s) => s.plated).length * 0.5;
-    total += WEIGHT.odds * (strength(ours) - strength(theirs));
-    const wiped = (side: number, other: number) => Math.min(0.95, Math.max(0.05, 0.59 + 0.2 * (other - side)));
-    if (ours.length === fleet(me)) total -= WEIGHT.ruin * wiped(ours.length, theirs.length) * (portless(me) ? 1 : 0.4);
-    const owners = new Set(theirs.map((s) => s.owner));
-    if (owners.size === 1) {
-      const rival = [...owners][0]!;
-      if (theirs.length === fleet(rival) && portless(rival)) total += WEIGHT.conquest * wiped(theirs.length, ours.length);
+    const [a, b] = [ours.reduce((n, s) => n + strength(s), 0), theirs.reduce((n, s) => n + strength(s), 0)];
+    const win = Math.min(0.95, Math.max(0.05, 0.5 + 0.18 * (a - b)));
+    total += WEIGHT.odds * (a - b);
+    total += win * WEIGHT.coin * theirs.reduce((n, s) => n + (s.horror ? HORRORS[s.horror].bounty : 0), 0);
+    // In the Last Dusk nothing is worth keeping: every assault on the Sleeper is worth making.
+    if (theirs.some((s) => s.horror === 'sleeper')) {
+      total += 40 + 10 * ours.length;
+      continue;
     }
+    if (ours.length === fleet) total -= WEIGHT.ruin * (1 - win) * (portless ? 1 : 0.4);
   }
   return total;
 }
@@ -341,13 +412,13 @@ function distanceTo(game: Game, me: PlayerId, target: ObjectiveId, fleet: readon
       const carried = fleet.some((s) => s.troops > 0) ? 0 : 1;
       return Math.max(0, 3 - mine.length) * 1.5 + (mine.length >= 3 ? 0 : carried);
     }
-    case 'beachhead': {
-      const rivals = game.ports.filter((p) => p.owner !== me).map((p) => p.hex);
-      if (rivals.length === 0) return 0;
-      if (mine.some((g) => rivals.some((p) => hexDistance(p, g.hex) <= 2))) return 0;
+    case 'purge': {
+      // Each band of the Drowned needs troops carried to it.
+      const bands = garrisons.filter((g) => g.owner === DEEP);
+      if (bands.length === 0) return 0;
       const carriers = fleet.filter((s) => s.troops > 0);
-      if (carriers.length === 0) return game.map.radius;
-      return Math.min(...carriers.flatMap((s) => rivals.map((p) => Math.max(0, hexDistance(s.hex, p) - 2)))) + 1;
+      const trip = carriers.length === 0 ? 2 : Math.min(...carriers.flatMap((s) => bands.map((g) => hexDistance(s.hex, g.hex))));
+      return bands.length * 1.5 + trip;
     }
     case 'hoard':
       return Math.max(0, 10 - coins) / 2;
@@ -365,10 +436,11 @@ function distanceTo(game: Game, me: PlayerId, target: ObjectiveId, fleet: readon
       };
       return nearest('temple') + nearest('ruins') + Math.max(0, 2 - fleet.length);
     }
-    case 'blockade': {
-      const rivals = game.ports.filter((p) => p.owner !== me).map((p) => p.hex);
-      if (rivals.length === 0) return 0;
-      return Math.min(...fleet.flatMap((s) => rivals.map((p) => Math.abs(hexDistance(s.hex, p) - 1))));
+    case 'silence': {
+      // Each singing Choir ship needs a ship of its own sent to sink it.
+      const choir = game.ships.filter((s) => s.horror === 'cultist' && SINGING_GROUNDS.has(game.map.tiles.find((t) => hexKey(t.hex) === hexKey(s.hex))?.terrain ?? 'sea'));
+      if (choir.length === 0) return 0;
+      return choir.length + Math.min(...fleet.flatMap((s) => choir.map((c) => hexDistance(s.hex, c.hex))));
     }
     case 'bastion':
       return Math.max(0, 4 - Math.max(0, ...garrisons.filter((g) => g.owner === me).map((g) => g.count))) * 0.7;
@@ -378,8 +450,8 @@ function distanceTo(game: Game, me: PlayerId, target: ObjectiveId, fleet: readon
 }
 
 /** Battle cards from best to worst, for attacking and for holding on. */
-const ATTACK: readonly CardKind[] = ['pact', 'broadside', 'gunners', 'collectors', 'marque', 'ward', 'conduct'];
-const DEFENCE: readonly CardKind[] = ['ward', 'pact', 'conduct', 'broadside', 'gunners', 'collectors', 'marque'];
+const ATTACK: readonly CardKind[] = ['pact', 'crew', 'gunners', 'broadside', 'collectors', 'marque', 'ward', 'conduct'];
+const DEFENCE: readonly CardKind[] = ['ward', 'crew', 'pact', 'broadside', 'conduct', 'gunners', 'collectors', 'marque'];
 
 /** Its best battle card, chosen without peeking at what the other sides pledged. */
 function choosePledge(game: Game, me: PlayerId): Action {
@@ -392,11 +464,11 @@ function choosePledge(game: Game, me: PlayerId): Action {
     theirs = landing.owner === me ? held.count : landing.count;
   } else {
     const here = game.ships.filter((s) => hexKey(s.hex) === hexKey(hex));
-    ours = here.filter((s) => s.owner === me).length;
-    theirs = here.length - ours;
+    ours = here.filter((s) => s.owner === me).reduce((n, s) => n + strength(s), 0);
+    theirs = here.filter((s) => s.owner !== me).reduce((n, s) => n + strength(s), 0);
   }
   const cards = game.players[me]!.hand.filter((c) => CARDS[c.kind].when === 'battle');
-  // Outnumbered, it wants to survive the first hits; otherwise it presses the attack.
+  // Outmatched, it wants to survive the first hits; otherwise it presses the attack.
   const order = ours < theirs ? DEFENCE : ATTACK;
   const pick = [...cards].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))[0];
   return { type: 'pledge', cardId: pick?.id ?? null };

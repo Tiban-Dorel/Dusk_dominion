@@ -1,58 +1,83 @@
 <script lang="ts">
-  import { FACTIONS } from '../engine/factions';
-  import type { Player, PlayerId, YearEnd } from '../engine/game';
+  import { DOOM_MAX, OMENS } from '../engine/deep';
+  import type { YearEnd } from '../engine/game';
   import { OBJECTIVES } from '../engine/objectives';
-  import { FACTION_ART } from '../render/factions';
-  import { COIN_ICON, CROWN } from '../render/icons';
+  import { BROKEN_WARD_ICON, doomEye, WARD_ICON } from '../render/deep';
+  import { COIN_ICON } from '../render/icons';
 
   interface Props {
     report: YearEnd;
-    players: readonly Player[];
-    me: PlayerId;
-    /** True when a player reached the winning score this year. */
+    /** True when the game ended this year. */
     final: boolean;
     /** The stained-glass picture of the tile where the year's tale took place. */
     tileArt: string | null;
     ondone: () => void;
   }
-  let { report, players, me, final, tileArt, ondone }: Props = $props();
+  let { report, final, tileArt, ondone }: Props = $props();
 
-  const coins = (n: number) => `${n} ${n === 1 ? 'coin' : 'coins'}`;
-  const ordered = $derived([...players].sort((a, b) => Number(b.id === me) - Number(a.id === me)));
+  const mythos = $derived(report.mythos);
 </script>
 
 <h2>The end of year <span class="num">{report.year}</span></h2>
-<p>Islands pay their dues, and each side scores one objective it has met.</p>
+<p>Islands pay their dues, and every ward you meet is sealed.</p>
 
 <ul>
-  {#each ordered as player (player.id)}
-    {@const income = report.income[player.id]!}
-    {@const scored = report.scored[player.id]}
+  <li>
+    <svg viewBox="0 0 48 48" aria-hidden="true">{@html COIN_ICON}</svg>
+    {#if report.income > 0}
+      <span><span class="num">+{report.income}</span> {report.income === 1 ? 'coin' : 'coins'} from islands</span>
+    {:else}
+      <span class="dim">No islands held</span>
+    {/if}
+  </li>
+  {#each report.sealed as id (id)}
+    <li class="sealed">
+      <svg viewBox="0 0 48 48" aria-hidden="true">{@html WARD_ICON}</svg>
+      <span>Sealed <b>{OBJECTIVES[id].name}</b></span>
+    </li>
+  {:else}
     <li>
-      <svg class="emblem" viewBox="0 0 64 64" aria-hidden="true">{@html FACTION_ART[player.faction].emblem}</svg>
-      <div>
-        <h3>{player.id === me ? 'You' : FACTIONS[player.faction].name}</h3>
-        <p class="line">
-          <svg viewBox="0 0 48 48" aria-hidden="true">{@html COIN_ICON}</svg>
-          {#if income > 0}
-            <span><span class="num">+{income}</span> {income === 1 ? 'coin' : 'coins'} from islands</span>
-          {:else}
-            <span class="dim">No islands held</span>
-          {/if}
-        </p>
-        <p class="line">
-          <svg viewBox="0 0 48 48" aria-hidden="true">{@html CROWN}</svg>
-          {#if scored}
-            <span class="gold">Scored {OBJECTIVES[scored].name}</span>
-          {:else}
-            <span class="dim">No objective scored</span>
-          {/if}
-        </p>
-        <p class="sr-only">{coins(player.coins)} in the chest.</p>
-      </div>
+      <svg viewBox="0 0 48 48" aria-hidden="true">{@html WARD_ICON}</svg>
+      <span class="dim">No ward sealed</span>
+    </li>
+  {/each}
+  {#each report.broken as id (id)}
+    <li class="broken">
+      <svg viewBox="0 0 48 48" aria-hidden="true">{@html BROKEN_WARD_ICON}</svg>
+      <span><b>{OBJECTIVES[id].name}</b> ran out of time and broke</span>
     </li>
   {/each}
 </ul>
+
+{#if mythos}
+  {@const omen = OMENS[mythos.omen]}
+  <section class="mythos" class:awoke={mythos.awoke}>
+    <div class="head">
+      <svg viewBox="0 0 48 48" aria-hidden="true">{@html doomEye(mythos.doom / DOOM_MAX)}</svg>
+      <div>
+        <p class="kind">The Sleeper stirs</p>
+        <h3>Doom <span class="num">{mythos.doomBefore}</span> → <span class="num">{mythos.doom}</span> <small>of {DOOM_MAX}</small></h3>
+      </div>
+    </div>
+    <ul class="causes">
+      {#each mythos.causes as cause (cause.label)}
+        <li><span>{cause.label}</span><span class="num">{cause.amount > 0 ? '+' : ''}{cause.amount}</span></li>
+      {/each}
+    </ul>
+    <p class="omen-title">{omen.title}</p>
+    <p class="omen">{omen.text}</p>
+    <p class="outcome">{mythos.outcome}</p>
+    {#if mythos.launched > 0}
+      <p class="outcome">{mythos.launched === 1 ? 'A Choir ship puts out' : `${mythos.launched} Choir ships put out`} from the shrines.</p>
+    {/if}
+    {#if mythos.awoke}
+      <p class="wake">
+        The Maw opens. Ommoth, the Drowned Sun, rises. You have one year: sink it before the year is out, or the last
+        light goes out.
+      </p>
+    {/if}
+  </section>
+{/if}
 
 {#if report.event}
   {@const event = report.event}
@@ -71,8 +96,9 @@
 
 {#if report.revealed}
   <section>
-    <h3>A new objective</h3>
+    <h3>A ward is found</h3>
     <p><b>{OBJECTIVES[report.revealed].name}.</b> {OBJECTIVES[report.revealed].text}</p>
+    <p class="dim">Seal it within three years, or it breaks.</p>
   </section>
 {/if}
 {#if !final}
@@ -101,40 +127,39 @@
   }
   ul {
     display: grid;
-    gap: 10px;
-    margin: 18px 0;
+    gap: 8px;
+    margin: 16px 0;
     padding: 0;
     list-style: none;
   }
   li {
     display: flex;
     align-items: center;
-    gap: 14px;
-    padding: 10px 12px;
+    gap: 10px;
+    padding: 8px 12px;
     border: 1px solid #ffc48a33;
     border-radius: 12px;
     background: #26305c;
+    font-size: 1.1rem;
   }
-  .emblem {
+  li svg {
     flex: none;
-    width: 46px;
+    width: 28px;
+  }
+  li.sealed {
+    background: #ffc48a26;
+  }
+  li.broken {
+    border-color: #ff6b5e77;
+    background: #97284e33;
   }
   h3 {
     font-size: 1.25rem;
     color: var(--sun);
   }
-  .line {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-top: 4px;
-  }
-  .line svg {
-    flex: none;
-    width: 22px;
-  }
-  .gold {
-    color: var(--sun);
+  small {
+    font-size: 0.9rem;
+    opacity: 0.7;
   }
   .dim {
     opacity: 0.7;
@@ -143,11 +168,65 @@
     font-weight: 400;
     color: var(--sun);
   }
+  section {
+    margin-bottom: 14px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: #ffc48a1a;
+  }
+  .mythos {
+    background: #12261d;
+    border: 1px solid #7be0a055;
+  }
+  .mythos.awoke {
+    border-color: #7be0a0;
+    box-shadow: 0 0 24px #7be0a044;
+  }
+  .mythos h3 {
+    color: #7be0a0;
+  }
+  .head {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+  .head svg {
+    flex: none;
+    width: 48px;
+  }
+  .head p {
+    margin: 0;
+  }
+  .causes {
+    margin: 10px 0 4px;
+    gap: 4px;
+  }
+  .causes li {
+    justify-content: space-between;
+    padding: 4px 10px;
+    border: none;
+    background: #7be0a014;
+    font-size: 1rem;
+  }
+  .causes .num {
+    color: #7be0a0;
+  }
+  .omen-title {
+    color: #b6ffcf;
+    font-size: 1.2rem;
+  }
+  .omen {
+    margin-top: 2px;
+    font-style: italic;
+    opacity: 0.85;
+  }
+  .wake {
+    color: #b6ffcf;
+  }
   .tale {
     display: flex;
     gap: 14px;
     align-items: flex-start;
-    margin-bottom: 14px;
     background: #8fb8ff1f;
     border: 1px solid #8fb8ff55;
   }
@@ -175,18 +254,6 @@
       align-items: center;
       text-align: center;
     }
-  }
-  section {
-    padding: 12px 14px;
-    border-radius: 12px;
-    background: #ffc48a1a;
-  }
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
   }
   .go {
     width: 100%;

@@ -4,7 +4,7 @@
   import { stats, victoryPoints, type Player } from '../engine/game';
   import { TECHS } from '../engine/tech';
   import { FACTION_ART } from '../render/factions';
-  import { ACTION_TOKEN, COIN_ICON, FLEET_ICON, LORE_ICON, STRATEGY_ICON } from '../render/icons';
+  import { ACTION_TOKEN, COIN_ICON, FLEET_ICON, LORE_ICON } from '../render/icons';
   import { drawShip } from '../render/ship';
 
   interface Props {
@@ -32,14 +32,13 @@
     { icon: COIN_ICON, name: 'Coins', count: player.coins },
     { icon: ACTION_TOKEN, name: 'Action', count: tokens.action },
     { icon: FLEET_ICON, name: 'Fleet', count: tokens.fleet },
-    { icon: STRATEGY_ICON, name: 'Strategy', count: tokens.strategy },
     { icon: LORE_ICON, name: 'Lore', count: player.lore },
   ]);
 </script>
 
 <p class="who">
-  {player.controller === 'ai' ? 'A rival' : 'Your faction'}{player.out ? ', out of the game' : ''},
-  <span class="num">{points}</span> victory {points === 1 ? 'point' : 'points'}
+  Your faction{player.out ? ', lost at sea' : ''}, <span class="num">{points}</span>
+  {points === 1 ? 'ward' : 'wards'} sealed
 </p>
 
 <header>
@@ -81,7 +80,7 @@
     {/each}
   </ul>
 {:else}
-  <p class="none">None yet. Lore from rare cards pays for them in the market.</p>
+  <p class="none">None yet. Spend lore on them on your turn, whenever you have enough.</p>
 {/if}
 
 <h3>Deck</h3>

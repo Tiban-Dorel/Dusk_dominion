@@ -7,13 +7,11 @@ export interface Tokens {
   readonly action: number;
   /** The most ships the player may have on one tile. */
   readonly fleet: number;
-  /** How many technologies the player may study in one market. */
-  readonly strategy: number;
 }
 
 /**
  * A faction's special action: it costs an action token, once per year.
- * - sail: one ship sails exactly `range` tiles, perhaps only onto islands, perhaps taking coins on arrival.
+ * - sail: one ship sails exactly `range` tiles, perhaps only onto islands, perhaps collecting coins on arrival.
  * - recall: a card goes back from the discard pile into the hand.
  * - refit: one ship is plated in brass, and shrugs off the first hit against it in every battle.
  */
@@ -25,7 +23,7 @@ export type Ability =
       readonly range: number;
       /** Whether the ship may only end on an island. */
       readonly toIslands: boolean;
-      /** Coins taken from the richest rival when the ship arrives. */
+      /** Coins the islanders pay when the ship arrives. */
       readonly levy: number;
     }
   | { readonly kind: 'recall'; readonly name: string; readonly text: string }
@@ -47,7 +45,7 @@ export const FACTIONS: Record<FactionId, Faction> = {
     motto: 'Follow no star you cannot steal.',
     story:
       'Wreckers once, they lured ships onto the rocks with false lights. Then something in the deep began to answer the lamps. Now each captain sails with a captive wisp at the stern, and it always knows the way to gold.',
-    tokens: { action: 3, fleet: 3, strategy: 2 },
+    tokens: { action: 3, fleet: 3 },
     action: {
       kind: 'sail',
       name: 'Wisplight',
@@ -63,11 +61,11 @@ export const FACTIONS: Record<FactionId, Faction> = {
     motto: 'All debts float to the surface.',
     story:
       'They were tax collectors for an empire that now lies under forty fathoms of water. Nobody told them to stop. Their red hulls still make the old rounds, ledgers open and grapnels ready, and the interest has been growing for three hundred years.',
-    tokens: { action: 3, fleet: 3, strategy: 2 },
+    tokens: { action: 3, fleet: 3 },
     action: {
       kind: 'sail',
       name: 'Collect the Tithe',
-      text: 'Once per year, spend an action token to sail one ship to a neighbouring island and take a coin from your richest rival.',
+      text: 'Once per year, spend an action token to sail one ship to a neighbouring island, where the islanders pay you a coin.',
       range: 1,
       toIslands: true,
       levy: 1,
@@ -79,7 +77,7 @@ export const FACTIONS: Record<FactionId, Faction> = {
     motto: 'Nothing written is ever lost.',
     story:
       'When the sea took the great library, the librarians stayed at their desks. They still keep the catalogue, three hundred feet down, and still send ships up for overdue books. Whatever you threw away, they have filed, and whatever they no longer need, they burn.',
-    tokens: { action: 3, fleet: 3, strategy: 2 },
+    tokens: { action: 3, fleet: 3 },
     action: {
       kind: 'recall',
       name: 'Recall',
@@ -92,7 +90,7 @@ export const FACTIONS: Record<FactionId, Faction> = {
     motto: 'Iron ribs, brass hearts.',
     story:
       'The shipwrights of Gallowmere build their hulls around the bones of the beasts they hunt, and plate them in brass from the drowned foundries. Their decks are crowded with marines, and their captains count their wealth in rivets.',
-    tokens: { action: 3, fleet: 3, strategy: 2 },
+    tokens: { action: 3, fleet: 3 },
     action: {
       kind: 'refit',
       name: 'Brass Plating',

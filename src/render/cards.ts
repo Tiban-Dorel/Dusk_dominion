@@ -24,11 +24,10 @@ const ARCANA: Record<CardKind, string> = {
     `<path d="M42 79h18M42 85h18M42 91h12" ${line(1.2, INK)}/>` +
     `<circle cx="64" cy="98" r="10" fill="${SUN}" stroke="#8a4f45" stroke-width="1.6"/><circle cx="64" cy="98" r="6.5" ${line(1, '#8a4f45')}/>` +
     `<path d="M64 93.5v9M61.5 96h5" ${line(1.4, '#8a4f45')}/>`,
-  // A sealed letter pinned by a dagger.
+  // A torn page with the black spot inked on it, pinned by a dagger.
   blackmail:
-    `<path d="M28 66h44v34H28Z" fill="#f3e3c4" stroke="${PALE}" stroke-width="1.4"/>` +
-    `<path d="M28 66l22 18 22-18" fill="none" stroke="${INK}" stroke-width="1.3" stroke-linejoin="round"/>` +
-    `<circle cx="50" cy="84" r="5.5" fill="#97284e" stroke="${INK}" stroke-width="1"/>` +
+    `<path d="M30 58h38l-2 6 3 6-2 8 2 8-3 8 2 10H30l2-8-3-8 2-8-2-8 3-8Z" fill="#f3e3c4" stroke="${PALE}" stroke-width="1.4" stroke-linejoin="round"/>` +
+    `<circle cx="49" cy="82" r="10" fill="#14121c"/><path d="M40 98h18M42 66h14" ${line(1, INK)}/>` +
     `<path d="M66 46 44 96" ${line(3.2, PALE)}/><path d="M60 54l11 5" ${line(3, GOLD)}/><path d="M68 42l2-4" ${line(4, GOLD)}/>`,
   // A shield with a lantern on it.
   conduct:
@@ -60,12 +59,13 @@ const ARCANA: Record<CardKind, string> = {
   parley:
     `<path d="M56 46a17 17 0 1 0 12 26 14 14 0 0 1-12-26Z" fill="${PALE}"/>` +
     `<path d="M28 88q5-6 10 0t10 0 10 0 10 0 10 0M30 96q5-6 10 0t10 0 10 0 10 0M34 104q4-5 8 0t8 0 8 0 8 0" ${S}/>`,
-  // A guild's wax seal on a ribbon.
+  // A tiara of pale reef gold, too tall and too narrow for a human head.
   seal:
-    `<path d="M42 84l-8 26 9-5 4 8 6-24M58 84l8 26-9-5-4 8-6-24" fill="#2f6f86" stroke="${PALE}" stroke-width="1.2" stroke-linejoin="round"/>` +
-    `<circle cx="50" cy="74" r="19" fill="#97284e" stroke="${PALE}" stroke-width="1.6"/>` +
-    `<circle cx="50" cy="74" r="13" ${line(1.2, '#f3c2a0')}/>` +
-    `<path d="M43 78h14l-2 4H45ZM50 77V64l7 10h-7" fill="#f3c2a0"/>`,
+    `<path d="M26 98c2-20 10-34 24-46 14 12 22 26 24 46Z" fill="#e8d49a" stroke="${PALE}" stroke-width="1.6" stroke-linejoin="round"/>` +
+    `<path d="M32 96c2-14 8-26 18-36 10 10 16 22 18 36" ${line(1.2, '#a8803a')}/>` +
+    `<path d="M38 84q4-6 8 0t8 0 8 0M36 92q5-6 10 0t10 0 10 0" ${line(1.2, '#a8803a')}/>` +
+    `<circle cx="50" cy="70" r="5" fill="#5fd8cc" stroke="#a8803a" stroke-width="1.2"/>` +
+    `<path d="M24 100h52l-3 6H27Z" fill="${GOLD}" stroke="${PALE}" stroke-width="1.2"/>`,
   // The compass rose of a smuggler's chart.
   chart:
     `<circle cx="50" cy="78" r="24" ${S}/><circle cx="50" cy="78" r="19" ${line(.8)}/>` +
@@ -97,12 +97,13 @@ const ARCANA: Record<CardKind, string> = {
   deed:
     `<circle cx="50" cy="54" r="5" ${line(2.4)}/><path d="M50 59v44M40 68h20" ${line(3)}/>` +
     `<path d="M30 86c0 12 9 18 20 18s20-6 20-18" ${line(3)}/><path d="M26 90l4-6 5 5M74 90l-4-6-5 5" ${line(2.4)}/>`,
-  // The evening star, cut as a gem.
+  // An open chest heaped with gold, one coin glowing green with the curse.
   sapphire:
-    `<path d="M50 52l5 18 18 5-18 5-5 18-5-18-18-5 18-5Z" fill="#8fb8ff"/>` +
-    `<path d="M50 60l3 12 12 3-12 3-3 12-3-12-12-3 12-3Z" fill="#fff6e0" transform="rotate(45 50 75)"/>` +
-    `<g fill="${PALE}"><circle cx="30" cy="56" r="1.8"/><circle cx="72" cy="60" r="1.4"/><circle cx="68" cy="98" r="1.8"/><circle cx="32" cy="96" r="1.3"/></g>` +
-    `<path d="M30 106q10-5 20 0t20 0" ${S}/>`,
+    `<path d="M24 82h52v24H24Z" fill="#6b3f24" stroke="${PALE}" stroke-width="1.6"/>` +
+    `<path d="M24 82c0-14 10-22 26-22s26 8 26 22" fill="#4f2f1a" stroke="${PALE}" stroke-width="1.6" transform="rotate(-18 24 82) translate(-2 -6)"/>` +
+    `<g fill="${SUN}" stroke="#8a4f45" stroke-width="1"><circle cx="34" cy="80" r="5"/><circle cx="44" cy="76" r="5"/><circle cx="56" cy="78" r="5"/><circle cx="66" cy="80" r="5"/><circle cx="50" cy="70" r="5"/></g>` +
+    `<circle cx="40" cy="70" r="5" fill="#6f7f5c" stroke="#c9d6a8" stroke-width="1.2"/><circle cx="40" cy="70" r="9" fill="${'#7be0a0'}" opacity=".25"/>` +
+    `<path d="M24 92h52M50 82v8" ${line(1.4, GOLD)}/><rect x="46" y="88" width="8" height="7" rx="1" fill="${GOLD}"/>`,
   // A witch's shield with an eye of the sea.
   ward:
     `<path d="M50 50c9 5 17 6 24 5 0 26-8 42-24 52-16-10-24-26-24-52 7 1 15 0 24-5Z" fill="#1f4468" stroke="${PALE}" stroke-width="1.8" stroke-linejoin="round"/>` +
@@ -133,12 +134,13 @@ const ARCANA: Record<CardKind, string> = {
     `<g fill="#ffe2a0" stroke="#5a3a18" stroke-width=".8"><circle cx="32" cy="101" r="2.4"/><circle cx="42" cy="101" r="2.4"/><circle cx="52" cy="101" r="2.4"/><circle cx="62" cy="101" r="2.4"/><circle cx="70" cy="101" r="2.4"/></g>` +
     `<path d="M40 86 62 56" ${line(3.4, '#b3716c')}/><path d="M54 50l14 10-5 7-14-10Z" fill="#79506a" stroke="${PALE}" stroke-width="1.4" stroke-linejoin="round"/>` +
     `<path d="M30 70l4 4M28 80l6 0M34 62l3 5" ${line(1.4, GOLD)}/>`,
-  // A stack of coins growing into a tower.
+  // A heart in a locked chest, still beating, with coins spilling round it.
   interest:
-    `<g fill="${SUN}" stroke="#8a4f45" stroke-width="1.3">` +
-    [0, 1, 2, 3, 4, 5].map((i) => `<ellipse cx="${36 + (i % 2) * 2}" cy="${104 - i * 7}" rx="11" ry="4"/>`).join('') +
-    [0, 1, 2].map((i) => `<ellipse cx="62" cy="${104 - i * 7}" rx="11" ry="4"/>`).join('') + `</g>` +
-    `<path d="M54 62q8-8 16-2M66 56l4 4-6 1" ${line(1.8, GOLD)}/>`,
+    `<path d="M26 74h48v32H26Z" fill="#4f2f1a" stroke="${PALE}" stroke-width="1.6"/><path d="M26 84h48" ${line(1.4, GOLD)}/>` +
+    `<path d="M50 70c-6-10-20-6-16 4 2 6 10 10 16 16 6-6 14-10 16-16 4-10-10-14-16-4Z" fill="#97284e" stroke="${PALE}" stroke-width="1.4" stroke-linejoin="round"/>` +
+    `<path d="M40 58l-4-6M50 54v-7M60 58l4-6" ${line(1.4, '#e0609a')}/>` +
+    `<rect x="45" y="90" width="10" height="9" rx="1.5" fill="${GOLD}"/><circle cx="50" cy="94" r="1.6" fill="${INK}"/>` +
+    `<g fill="${SUN}" stroke="#8a4f45" stroke-width="1"><circle cx="22" cy="108" r="4.5"/><circle cx="78" cy="108" r="4.5"/><circle cx="70" cy="112" r="4.5"/></g>`,
   // A grapnel hooked over a rail.
   grapnel:
     `<path d="M22 70h56" ${line(4, '#b3716c')}/><path d="M26 70v34M74 70v34" ${line(2.4, '#b3716c')}/>` +
@@ -163,11 +165,11 @@ const ARCANA: Record<CardKind, string> = {
     `<path d="M48 56v44M48 58l18 32H48ZM46 64 32 90h14Z" fill="#2b2446" stroke="${PALE}" stroke-width="1.4" stroke-linejoin="round"/>` +
     `<path d="M30 100h38l-6 7H36Z" fill="#453457" stroke="${PALE}" stroke-width="1.2"/>` +
     `<path d="M24 110q6-4 12 0t12 0 12 0 12 0 12 0" ${S}/>`,
-  // Three lit lanterns on a pole.
+  // Three green corpse lights hanging from a bare yard.
   lamplighters:
-    `<path d="M50 48v62M30 58h40" ${line(2.4, '#b3716c')}/>` +
-    [30, 50, 70].map((x) => `<path d="M${x - 6} 62h12l-1 16h-10Z" fill="#2b2446" stroke="${PALE}" stroke-width="1.2"/><path d="M${x} 65c3 4 3.4 6 3.4 8a3.4 3.4 0 0 1-6.8 0c0-2 .4-4 3.4-8Z" fill="${SUN}"/>`).join('') +
-    `<circle cx="50" cy="70" r="16" fill="${SUN}" opacity=".15"/>`,
+    `<path d="M24 58h52M50 58v50" ${line(2.2, '#b3716c')}/>` +
+    [30, 50, 70].map((x, i) => `<path d="M${x} 58v${8 + (i % 2) * 6}" ${line(1)}/><circle cx="${x}" cy="${74 + (i % 2) * 6}" r="9" fill="${'#7be0a0'}" opacity=".3"/><path d="M${x - 4} ${68 + (i % 2) * 6}h8l-1 12h-6Z" fill="#14121c" stroke="${PALE}" stroke-width="1"/><circle cx="${x}" cy="${74 + (i % 2) * 6}" r="2.6" fill="#b6ffcf"/>`).join('') +
+    `<circle cx="50" cy="104" r="6" fill="#e6ecd0"/><circle cx="48" cy="103" r="1.4" fill="${INK}"/><circle cx="52.4" cy="103" r="1.4" fill="${INK}"/>`,
   // A wave curling back on itself, carrying cards.
   tide:
     `<path d="M22 104c6-24 22-40 42-38 12 1 16 12 8 18-6 4-14 0-12-6" ${line(4, '#6fb3b4')}/>` +
@@ -237,6 +239,60 @@ const ARCANA: Record<CardKind, string> = {
     `<path d="M24 90c4 12 14 18 26 18s22-6 26-18Z" fill="#a83f58" stroke="${PALE}" stroke-width="1.4"/>` +
     `<path d="M34 74l4 14M44 68l2 20M56 68l-2 20M66 74l-4 14" ${line(.9, PALE)}/>` +
     `<circle cx="50" cy="86" r="16" fill="#fff6e0" opacity=".2"/><circle cx="50" cy="88" r="8" fill="#fff6e0" stroke="${PALE}" stroke-width="1"/><circle cx="47" cy="85" r="2.4" fill="#fff"/>`,
+  // A mermaid's tear in a stoppered vial, catching the moon.
+  tear:
+    `<path d="M56 46a12 12 0 1 0 8 20 10 10 0 0 1-8-20Z" fill="${PALE}" opacity=".7"/>` +
+    `<path d="M44 66h12v6c6 4 8 10 8 16a14 14 0 0 1-28 0c0-6 2-12 8-16Z" fill="#2f6f86" fill-opacity=".55" stroke="${PALE}" stroke-width="1.6" stroke-linejoin="round"/>` +
+    `<rect x="43" y="60" width="14" height="7" rx="2" fill="#b3716c" stroke="${PALE}" stroke-width="1"/>` +
+    `<path d="M50 80c4 6 5 9 5 11a5 5 0 0 1-10 0c0-2 1-5 5-11Z" fill="#cfe9ff"/>` +
+    `<path d="M28 108q5-5 10 0t10 0 10 0 10 0 10 0" ${S}/>`,
+  // A webbed hand from the water shaking a sailor's hand over the reef.
+  bargain:
+    `<path d="M20 96q6-6 12 0t12 0 12 0 12 0 12 0v14H20Z" fill="#1f4468" stroke="${PALE}" stroke-width="1.2"/>` +
+    `<path d="M22 70c8-2 16 0 24 6l6 4" ${line(5, '#f3c2a0')}/>` +
+    `<path d="M78 96c-4-12-12-18-20-18l-6 2" ${line(5, '#5fa07a')}/>` +
+    `<path d="M50 74l8 2 4 6-4 4-8-2-4-6Z" fill="#5fa07a" stroke="${PALE}" stroke-width="1"/>` +
+    `<path d="M56 74l6-6M60 78l7-4M60 84l7 1" ${line(1.4, '#5fa07a')}/>` +
+    `<g fill="${SUN}" stroke="#8a4f45" stroke-width="1"><circle cx="34" cy="88" r="4"/><circle cx="42" cy="92" r="4"/></g>` +
+    `<circle cx="72" cy="60" r="3" fill="#b6ffcf"/>`,
+  // A black hymnal, open, its notes rising off the page like bubbles.
+  hymnal:
+    `<path d="M50 74c-8-5-17-6-26-3v34c9-3 18-2 26 3Z" fill="#2b2446" stroke="${PALE}" stroke-width="1.4" stroke-linejoin="round"/>` +
+    `<path d="M50 74c8-5 17-6 26-3v34c-9-3-18-2-26 3Z" fill="#1d1a2e" stroke="${PALE}" stroke-width="1.4" stroke-linejoin="round"/>` +
+    `<path d="M28 82h16M28 88h16M28 94h12M56 82h16M56 88h16M56 94h10" ${line(.9, '#7be0a0')}/>` +
+    `<g fill="none" stroke="#b6ffcf" stroke-width="1.2"><circle cx="42" cy="62" r="3"/><circle cx="54" cy="54" r="4"/><circle cx="62" cy="64" r="2.4"/><circle cx="48" cy="46" r="2"/></g>`,
+  // A barbed harpoon, its line coiled, its point silvered.
+  harpoon:
+    `<path d="M26 108 70 52" ${line(3.2, '#b3716c')}/>` +
+    `<path d="M70 52l8-10-2 13Z" fill="#d8e0ea" stroke="${PALE}" stroke-width="1"/><path d="M66 58l-8-2M70 62l-2-8" ${line(2, '#d8e0ea')}/>` +
+    `<path d="M28 106c-8 4-6 10 2 10s14-4 10-10-14-2-12 0" ${line(1.4, PALE)}/>` +
+    `<path d="M30 60q8 6 4 14M76 84q-8 2-10 10" ${line(1.2, '#6fb3b4')}/>`,
+  // The Elder Sign: a five-armed star with a burning eye at its heart.
+  elder:
+    `<circle cx="50" cy="80" r="28" fill="#ffc48a" opacity=".18"/>` +
+    `<path d="${Array.from({ length: 5 }, (_, i) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / 5; const b = a + (2 * Math.PI) / 5 * 2; return `M${(50 + Math.cos(a) * 26).toFixed(1)} ${(80 + Math.sin(a) * 26).toFixed(1)}L${(50 + Math.cos(b) * 26).toFixed(1)} ${(80 + Math.sin(b) * 26).toFixed(1)}`; }).join('')}" ${line(2.4, GOLD)}/>` +
+    `<path d="M40 80q10-10 20 0q-10 10-20 0Z" fill="#14121c" stroke="${SUN}" stroke-width="1.4"/>` +
+    `<path d="M50 74c3 3 3 6 0 9-3-3-3-6 0-9Z" fill="#ff7f6b"/>`,
+  // A skeleton sailor under the moon, cutlass raised.
+  crew:
+    `<circle cx="68" cy="54" r="9" fill="${PALE}" opacity=".85"/>` +
+    `<circle cx="46" cy="62" r="8" fill="#e6ecd0" stroke="${INK}" stroke-width="1"/><circle cx="43" cy="61" r="2" fill="${INK}"/><circle cx="49" cy="61" r="2" fill="${INK}"/>` +
+    `<path d="M38 56h16l-2-6H40Z" fill="#14121c"/>` +
+    `<path d="M46 70v22M40 74h12M40 79h12M40 84h12M46 92l-6 16M46 92l6 16M46 72l-12 10M46 72l14-4" ${line(1.8, '#e6ecd0')}/>` +
+    `<path d="M60 68 74 46" ${line(2.4, '#d8e0ea')}/><path d="M58 70l4-4" ${line(3, GOLD)}/>`,
+  // A shard of the fallen sun, still burning in a setting of black stone.
+  sunstone:
+    `<circle cx="50" cy="80" r="26" fill="#ffc48a" opacity=".2"/><circle cx="50" cy="80" r="18" fill="#ffd27a" opacity=".3"/>` +
+    `<path d="M50 54l10 20-4 22-6 6-6-6-4-22Z" fill="#ffd27a" stroke="${PALE}" stroke-width="1.4" stroke-linejoin="round"/>` +
+    `<path d="M50 54l2 26-2 22M40 74l12 6 8-6" ${line(1, '#e8a447')}/>` +
+    `<path d="M36 100l14 8 14-8-4 8H40Z" fill="#14121c" stroke="${GOLD}" stroke-width="1"/>`,
+  // A trident rising out of a wave, crowned with coral.
+  trident:
+    `<path d="M50 112V56" ${line(3, GOLD)}/>` +
+    `<path d="M36 52v12c0 6 6 8 14 8s14-2 14-8V52" ${line(2.6, GOLD)}/>` +
+    `<path d="M36 52l-3-8 6 4M64 52l3-8-6 4M50 56l0-14-4 6M50 42l4 6" fill="${GOLD}" stroke="${GOLD}" stroke-width="1.4" stroke-linejoin="round"/>` +
+    `<path d="M24 104q6-8 12 0t12 0 12 0 12 0 12 0" ${line(2, '#6fb3b4')}/>` +
+    `<path d="M44 72l-6-6M56 72l6-6" ${line(1.4, '#e0609a')}/>`,
   // A doubloon stamped with a skull, gone green.
   cursed:
     `<circle cx="50" cy="78" r="22" fill="#6f7f5c" stroke="#c9d6a8" stroke-width="1.8"/><circle cx="50" cy="78" r="17" ${line(1, '#c9d6a8')}/>` +

@@ -8,8 +8,6 @@ import type { Terrain } from './map';
 
 export type EventEffect =
   | { readonly type: 'coins'; readonly amount: number }
-  /** Coins that go straight to the rival. */
-  | { readonly type: 'tribute'; readonly amount: number }
   /** A d10 against one ship there: it sinks below `beat`, unless it is the player's last ship. */
   | { readonly type: 'kraken'; readonly beat: number }
   /** A new ship on the tile, if there is room. */
@@ -139,8 +137,8 @@ export const TALES: Record<Terrain, Tale> = {
     },
     curse: {
       title: 'Wreckers',
-      text: 'The wreck was bait. Wreckers strip your hold and sell the cargo to your rival.',
-      effect: { type: 'tribute', amount: 1 },
+      text: 'The wreck was bait. Wreckers strip your hold and sell the cargo to the Choir.',
+      effect: { type: 'coins', amount: -1 },
     },
   },
 };

@@ -1,11 +1,12 @@
+import { DEEP, singers } from './deep';
 import type { Garrison, Player, PlayerId, Port, Ship } from './game';
 import { CENTER, hexDistance, hexKey } from './hex';
 import type { Terrain } from './map';
 import { ISLANDS, type GameMap } from './map';
 
 export type ObjectiveId =
-  | 'center' | 'landless' | 'rim' | 'together' | 'armada' | 'conquest' | 'beachhead'
-  | 'hoard' | 'scholar' | 'isles' | 'harbours' | 'pilgrim' | 'blockade' | 'bastion' | 'scattered';
+  | 'center' | 'landless' | 'rim' | 'together' | 'armada' | 'conquest' | 'purge'
+  | 'hoard' | 'scholar' | 'isles' | 'harbours' | 'pilgrim' | 'silence' | 'bastion' | 'scattered';
 
 /** What an objective needs to know: the board and the players, not the whole game. */
 export interface Board {
@@ -16,6 +17,10 @@ export interface Board {
   readonly ports: readonly Port[];
 }
 
+/**
+ * A ward: one of the old signs that bind the Sleeper. One is turned face up each year, and must be sealed within a few
+ * years or it breaks.
+ */
 export interface Objective {
   readonly id: ObjectiveId;
   readonly name: string;
@@ -27,7 +32,7 @@ export interface Objective {
 const fleetOf = (board: Board, player: PlayerId) => board.ships.filter((s) => s.owner === player);
 const terrainAt = (board: Board, ship: Ship) => board.map.tiles.find((t) => hexKey(t.hex) === hexKey(ship.hex))?.terrain;
 const onTerrain = (board: Board, player: PlayerId, terrain: Terrain) => fleetOf(board, player).some((s) => terrainAt(board, s) === terrain);
-/** Islands held: by a garrison no rival ship blockades, or by ships alone. Kept here so objectives need no game rules. */
+/** Islands held: by a garrison no other ship blockades, or by ships alone. Kept here so objectives need no game rules. */
 function islandCount(board: Board, player: PlayerId): number {
   const keys = new Set<string>();
   for (const t of board.map.tiles) {
@@ -46,8 +51,8 @@ function islandCount(board: Board, player: PlayerId): number {
 export const OBJECTIVES: Record<ObjectiveId, Objective> = {
   center: {
     id: 'center',
-    name: 'Heart of the Sea',
-    text: 'Have a ship on the centre of the map.',
+    name: 'Stand upon the Maw',
+    text: 'Have a ship on the Maw, the centre of the map.',
     isMet: (board, player) => fleetOf(board, player).some((s) => hexKey(s.hex) === hexKey(CENTER)),
   },
   landless: {
@@ -89,14 +94,11 @@ export const OBJECTIVES: Record<ObjectiveId, Objective> = {
     text: 'Have garrisons on three islands.',
     isMet: (board, player) => board.garrisons.filter((g) => g.owner === player).length >= 3,
   },
-  beachhead: {
-    id: 'beachhead',
-    name: 'Beachhead',
-    text: 'Have a garrison within two tiles of a rival’s port.',
-    isMet: (board, player) =>
-      board.garrisons.some(
-        (g) => g.owner === player && board.ports.some((p) => p.owner !== player && hexDistance(p.hex, g.hex) <= 2),
-      ),
+  purge: {
+    id: 'purge',
+    name: 'Purge the Drowned',
+    text: 'Leave no Drowned on any island.',
+    isMet: (board) => !board.garrisons.some((g) => g.owner === DEEP),
   },
   hoard: {
     id: 'hoard',
@@ -128,12 +130,11 @@ export const OBJECTIVES: Record<ObjectiveId, Objective> = {
     text: 'Have a ship at a marine temple and one at a ruined temple.',
     isMet: (board, player) => onTerrain(board, player, 'temple') && onTerrain(board, player, 'ruins'),
   },
-  blockade: {
-    id: 'blockade',
-    name: 'Blockade',
-    text: 'Have a ship next to a rival’s port.',
-    isMet: (board, player) =>
-      fleetOf(board, player).some((s) => board.ports.some((p) => p.owner !== player && hexDistance(p.hex, s.hex) === 1)),
+  silence: {
+    id: 'silence',
+    name: 'Silence the Choir',
+    text: 'Leave no Choir ship singing at a temple or ruin.',
+    isMet: (board) => singers(board).length === 0,
   },
   bastion: {
     id: 'bastion',

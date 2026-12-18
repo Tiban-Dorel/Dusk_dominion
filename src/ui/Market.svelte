@@ -1,30 +1,20 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
   import { flip } from 'svelte/animate';
   import { scale } from 'svelte/transition';
   import { CARDS, type Card } from '../engine/cards';
   import { FACTIONS } from '../engine/factions';
-  import type { TechId } from '../engine/tech';
-  import TechTree from './TechTree.svelte';
   import { drawCard } from '../render/cards';
   import { COIN_ICON } from '../render/icons';
 
   interface Props {
     cards: readonly Card[];
     coins: number;
-    /** What the rivals last did here, if anything. */
+    /** News to tell in the market, if any. */
     news: string;
-    known: readonly TechId[];
-    lore: number;
-    studiesLeft: number;
-    problem: (id: TechId) => string | null;
     onbuy: (cardId: number) => void;
-    onstudy: (id: TechId) => void;
     ondone: () => void;
   }
-  let { cards, coins, news, known, lore, studiesLeft, problem, onbuy, onstudy, ondone }: Props = $props();
-  /** The tree is open from the start once there is lore to spend. */
-  let showTree = $state(untrack(() => lore > 0));
+  let { cards, coins, news, onbuy, ondone }: Props = $props();
 
   let chosenId = $state<number | null>(null);
   /** The chosen card, or the first one if it was sold. */
@@ -34,8 +24,9 @@
 
 <h2>The market</h2>
 <p>
-  Cards you buy go to your discard pile, and reach your hand once your deck runs out and is shuffled. You take turns
-  with your rivals, one card at a time. Each year the oldest card nobody bought sinks out of the market.
+  The sea’s black market: cursed gold, ghost crews and drowned books. Cards you buy go to your discard pile, and reach
+  your hand once your deck runs out and is shuffled. A <b>pact</b> raises doom when played; <b>cursed</b> treasure leaves
+  a Cursed Doubloon in your deck. Each year the oldest card nobody bought sinks out of the market.
 </p>
 {#if news}<p class="news">{news}</p>{/if}
 
@@ -85,11 +76,6 @@
   <p>The market is sold out.</p>
 {/if}
 
-<details class="tech" bind:open={showTree}>
-  <summary>Technologies{lore > 0 ? ` · ${lore} lore to spend` : ''}</summary>
-  <TechTree {known} {lore} {studiesLeft} {problem} {onstudy} />
-</details>
-
 <button class="done" onclick={ondone}>Done buying</button>
 
 <style>
@@ -97,15 +83,6 @@
     font-size: 0.9rem;
     opacity: 0.75;
     font-style: italic;
-  }
-  .tech {
-    margin: 10px 0 4px;
-  }
-  .tech summary {
-    cursor: pointer;
-    font-size: 1.15rem;
-    color: #d9b8f0;
-    margin-bottom: 6px;
   }
   h2,
   h3,

@@ -2,10 +2,11 @@
   import { untrack } from 'svelte';
   import { fade } from 'svelte/transition';
   import type { FactionId } from '../engine/factions';
-  import { holderOf, type Garrison, type PlayerId, type Port, type Ship } from '../engine/game';
+  import { DEEP, holderOf, type Garrison, type PlayerId, type Port, type Ship } from '../engine/game';
   import { CENTER, hexDistance, hexKey, type Hex } from '../engine/hex';
   import { ISLANDS, TERRAIN_NAMES, type GameMap, type Tile } from '../engine/map';
-  import { ACTION_TOKEN, COIN_ICON, CROWN } from '../render/icons';
+  import { DEEP_COLOR, drawMaw, drawShrine, HORROR_DEFS } from '../render/deep';
+  import { ACTION_TOKEN, COIN_ICON } from '../render/icons';
   import { boundsOf, HEX_HEIGHT, HEX_SIZE, hexToPoint, pointToHex, type Point } from '../render/layout';
   import { PALETTE } from '../render/palette';
   import { discard, loadSvg, paint, release } from '../render/raster';
@@ -26,6 +27,8 @@
     /** The player at this screen, who may only drag their own ships. */
     me: PlayerId;
     factionOf: (player: PlayerId) => FactionId;
+    /** True once the Sleeper has risen from the Maw. */
+    awake?: boolean;
     insets: Insets;
     selected: Tile | null;
     /** Tiles to light up as destinations. */
@@ -53,7 +56,7 @@
     ready?: boolean;
   }
   let {
-    map, ports, ships, garrisons, me, factionOf, insets, selected, targets, canGrab, armed, battleAt, hovered, grabbedShip, ontap,
+    map, ports, ships, garrisons, me, factionOf, awake = false, insets, selected, targets, canGrab, armed, battleAt, hovered, grabbedShip, ontap,
     onshipgrab, ontargetkey, zoomed = $bindable(false), moving = $bindable(false), ready = $bindable(false),
   }: Props = $props();
 
@@ -191,6 +194,8 @@
   });
 
   const RING: Record<FactionId, string> = { lantern: '#8fb8ff', tithe: '#ff6b5e', archive: '#5fd8cc', leviathan: '#f0b55a' };
+  /** The colour that marks what a side holds: the faction's, or the Deep's green. */
+  const ringOf = (owner: PlayerId) => (owner === DEEP ? DEEP_COLOR : RING[factionOf(owner)]);
   const selectedAt = $derived(selected && hexToPoint(selected.hex));
   const targetTiles = $derived(targets.flatMap((hex) => byKey.get(hexKey(hex)) ?? []));
   const fleet = $derived(
@@ -444,15 +449,15 @@
   ></canvas>
   <!-- Ships and ports wait for the sea, rather than floating over nothing while it paints. -->
   <svg {width} {height} class="pieces" class:shown={board}>
-    <defs>{@html TILE_DEFS}</defs>
+    <defs>{@html TILE_DEFS}{@html HORROR_DEFS}</defs>
     {#if width > 0}
       <g transform="translate({camera.x} {camera.y}) scale({camera.scale})">
-        <g transform="translate({hexToPoint(CENTER).x} {hexToPoint(CENTER).y - 58}) scale(.95) translate(-24 -24)" aria-hidden="true">
-          {@html CROWN}
+        <g class="maw" class:awake transform="translate({hexToPoint(CENTER).x} {hexToPoint(CENTER).y - 58}) scale(1.5)" aria-hidden="true">
+          {@html drawMaw(awake)}
         </g>
         {#each islands as island (island.key)}
           <g transform="translate({island.at.x + 50} {island.at.y - 64})" aria-hidden="true">
-            <circle r="17" fill="#0d1226d0" stroke={island.holder === null ? '#ffc48a80' : RING[factionOf(island.holder)]} stroke-width={island.holder === null ? 2 : 4} />
+            <circle r="17" fill="#0d1226d0" stroke={island.holder === null ? '#ffc48a80' : ringOf(island.holder)} stroke-width={island.holder === null ? 2 : 4} />
             <g transform="translate(-12 -12) scale(.5)">{@html COIN_ICON}</g>
           </g>
         {/each}
@@ -461,14 +466,14 @@
           <!-- A banner planted on the island, with the number of troops holding it. -->
           <g transform="translate({at.x - 52} {at.y - 66})" aria-hidden="true">
             <path d="M0 18V-16" stroke="#f7e6d3" stroke-width="2.6" stroke-linecap="round" />
-            <path d="M1 -16h22l-5 7 5 7H1Z" fill={RING[factionOf(garrison.owner)]} stroke="#0d1226" stroke-width="1.4" />
-            <circle cx="0" cy="18" r="12" fill="#0d1226e0" stroke={RING[factionOf(garrison.owner)]} stroke-width="2.4" />
+            <path d="M1 -16h22l-5 7 5 7H1Z" fill={ringOf(garrison.owner)} stroke="#0d1226" stroke-width="1.4" />
+            <circle cx="0" cy="18" r="12" fill="#0d1226e0" stroke={ringOf(garrison.owner)} stroke-width="2.4" />
             <text y="23.5" text-anchor="middle" class="count">{garrison.count}</text>
           </g>
         {/each}
         {#each ports as port (hexKey(port.hex))}
           {@const at = hexToPoint(port.hex)}
-          <g transform="translate({at.x} {at.y - PORT_RISE})" aria-hidden="true">{@html drawPort(factionOf(port.owner))}</g>
+          <g transform="translate({at.x} {at.y - PORT_RISE})" aria-hidden="true">{@html port.owner === DEEP ? drawShrine() : drawPort(factionOf(port.owner))}</g>
         {/each}
         {#if selectedAt}
           {#key selectedAt}
@@ -502,7 +507,16 @@
           />
         {/each}
         {#each fleet as { ship, at, scale } (ship.id)}
-          <ShipSprite {at} {scale} faction={factionOf(ship.owner)} faded={ship.id === grabbedShip} troops={ship.troops ?? 0} plated={ship.plated ?? false} />
+          <ShipSprite
+            {at}
+            {scale}
+            faction={factionOf(ship.owner)}
+            horror={ship.owner === DEEP ? (ship.horror ?? 'cultist') : null}
+            hp={ship.hp ?? null}
+            faded={ship.id === grabbedShip}
+            troops={ship.troops ?? 0}
+            plated={ship.plated ?? false}
+          />
         {/each}
       </g>
     {/if}
@@ -637,6 +651,9 @@
       transform: scale(1.12);
       opacity: 0;
     }
+  }
+  .maw.awake {
+    filter: drop-shadow(0 0 10px #7be0a0);
   }
   .battle {
     fill: #ff6b5e;

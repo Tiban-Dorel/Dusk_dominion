@@ -7,8 +7,6 @@ export interface Stats {
   readonly action: number;
   /** The most ships the player may have on one tile. */
   readonly fleet: number;
-  /** Technologies the player may study in one market. */
-  readonly strategy: number;
   /** Cards drawn at the start of each year. */
   readonly hand: number;
   /** Coins a new ship costs. */
@@ -40,7 +38,6 @@ export function statsOf(player: { readonly faction: FactionId; readonly techs: r
   return {
     action: tokens.action + (has('winds') ? 1 : 0),
     fleet: tokens.fleet + (has('charts') ? 2 : 0),
-    strategy: tokens.strategy,
     hand: BASE_HAND + (has('ledgers') ? 1 : 0),
     buildCost: has('shipyards') ? 0 : BASE_BUILD_COST,
     hold: BASE_HOLD + (has('marines') ? 2 : 0),

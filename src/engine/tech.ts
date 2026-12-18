@@ -1,7 +1,7 @@
 /**
  * The technology tree: three branches of three tiers. Each tier needs the one before it in the same branch, and costs
- * lore, which only a few rare cards give. Techs are studied in the market, at most as many per year as the player has
- * strategy tokens, and they last for the rest of the game.
+ * lore, which forbidden books, pearls and pacts give. A tech is studied at sea on the player's own turn, as a free
+ * action, whenever they have the lore; it works at once and lasts for the rest of the game.
  */
 
 export type Branch = 'helm' | 'hull' | 'hold';

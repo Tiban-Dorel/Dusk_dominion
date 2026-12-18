@@ -1,4 +1,5 @@
 import type { CardKind } from './cards';
+import type { HorrorKind } from './deep';
 import type { PlayerId } from './game';
 import type { Hex } from './hex';
 import type { Rng } from './rng';
@@ -16,6 +17,14 @@ export interface Unit {
   readonly hex: Hex;
   /** Brass plating: shrugs off the first hit against it in each battle. */
   readonly plated?: boolean;
+  /** Set for a creature of the Deep, which is drawn and named as one. */
+  readonly horror?: HorrorKind;
+  /** Hits it can still take before it sinks: 1 unless said otherwise. */
+  readonly hp?: number;
+  /** Dice it rolls in each throw: 1 unless said otherwise. */
+  readonly dice?: number;
+  /** How much lower than usual its own dice need to roll, on top of its side's edge. */
+  readonly sharpen?: number;
 }
 
 export interface Roll {
@@ -30,7 +39,7 @@ export interface Roll {
   readonly target?: number;
 }
 
-/** Every surviving unit rolls once, all at the same time. */
+/** Every surviving unit rolls its dice, all at the same time. */
 export interface Throw {
   readonly rolls: readonly Roll[];
   /** Ids of the units this throw sank. */
@@ -60,13 +69,15 @@ export interface Battle {
   readonly throws: readonly Throw[];
   /** The battle card each side played, by player id. */
   readonly cards: Readonly<Record<PlayerId, CardKind | null>>;
+  /** Hits taken by units that are still afloat at the end, by unit id. Only tough units can have any. */
+  readonly hurt: Readonly<Record<number, number>>;
 }
 
 export const NO_EDGE: Edge = { shields: 0, extraDice: 0, perShip: 0, sharpen: 0, plunder: 0 };
 
 /**
  * Rolls until at most one side is left. Several sides can go down in the same throw. Each hit falls on a random enemy
- * unit, so with three sides nobody is always the one shot at.
+ * unit. A tough unit rolls several dice and takes several hits to sink.
  */
 export function fight(
   hex: Hex,
@@ -79,9 +90,13 @@ export function fight(
   const throws: Throw[] = [];
   const shields = new Map(combatants.map((s) => [s.owner, edges[s.owner]?.shields ?? 0]));
   const plating = new Set(combatants.filter((s) => s.plated).map((s) => s.id));
+  const life = new Map(combatants.map((s) => [s.id, Math.max(1, s.hp ?? 1)]));
+  const sharpOf = new Map(combatants.map((s) => [s.id, s.sharpen ?? 0]));
   let afloat = [...combatants];
   while (new Set(afloat.map((s) => s.owner)).size > 1) {
-    const dice: { shipId: number | null; owner: PlayerId }[] = afloat.map((s) => ({ shipId: s.id, owner: s.owner }));
+    const dice: { shipId: number | null; owner: PlayerId }[] = afloat.flatMap((s) =>
+      Array.from({ length: Math.max(1, s.dice ?? 1) }, () => ({ shipId: s.id, owner: s.owner })),
+    );
     if (throws.length === 0) {
       for (const owner of new Set(afloat.map((s) => s.owner))) {
         const edge = edges[owner];
@@ -92,7 +107,8 @@ export function fight(
     const sunk: number[] = [];
     const rolls = dice.map(({ shipId, owner }): Roll => {
       const value = rng.int(1, 10);
-      const hit = value > HIT_ABOVE - (edges[owner]?.sharpen ?? 0);
+      const own = shipId === null ? 0 : (sharpOf.get(shipId) ?? 0);
+      const hit = value > HIT_ABOVE - (edges[owner]?.sharpen ?? 0) - own;
       if (!hit) return { shipId, owner, value, hit, blocked: false };
       const enemies = afloat.filter((s) => s.owner !== owner && !sunk.includes(s.id));
       if (enemies.length === 0) return { shipId, owner, value, hit, blocked: false };
@@ -106,11 +122,16 @@ export function fight(
         shields.set(victim.owner, shield - 1);
         return { shipId, owner, value, hit, blocked: true, target: victim.id };
       }
-      sunk.push(victim.id);
+      const left = life.get(victim.id)! - 1;
+      life.set(victim.id, left);
+      if (left <= 0) sunk.push(victim.id);
       return { shipId, owner, value, hit, blocked: false, target: victim.id };
     });
     throws.push({ rolls, sunk });
     afloat = afloat.filter((s) => !sunk.includes(s.id));
   }
-  return { kind, hex, combatants, throws, cards };
+  const hurt = Object.fromEntries(
+    afloat.filter((s) => life.get(s.id)! < Math.max(1, s.hp ?? 1)).map((s) => [s.id, Math.max(1, s.hp ?? 1) - life.get(s.id)!]),
+  );
+  return { kind, hex, combatants, throws, cards, hurt };
 }

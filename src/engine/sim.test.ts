@@ -1,52 +1,77 @@
 import { describe, it } from 'vitest';
 import { chooseAction } from './ai';
+import { DEEP } from './deep';
 import { FACTION_IDS, type FactionId } from './factions';
-import { applyAction, factionsFor, newGame, type Game } from './game';
+import { applyAction, newGame, type Game, type Result } from './game';
 
 declare const process: { env: Record<string, string | undefined>; stdout: { write(text: string): void } };
 
 /**
- * The balance harness: many three-player games with an AI in every seat, and a report of who won and how. Skipped in
- * the normal test run; `npm run sim` runs it, and SIM_GAMES sets how many games.
+ * The balance harness: many games with the AI captain in the player's chair against the Deep, and a report of how they
+ * ended. Skipped in the normal test run; `npm run sim` runs it, and SIM_GAMES sets how many games.
  */
 
 interface Tally {
   games: number;
   wins: Record<FactionId, number>;
   seats: Record<FactionId, number>;
-  draws: number;
-  byPoints: number;
-  bySinking: number;
+  by: Record<Result['by'], number>;
   years: number;
-  knockedOut: number;
-  techs: number;
-  firstTechYear: number[];
+  sealed: number;
+  broken: number;
+  doom: number[];
+  awoke: number;
+  horrorsSunk: number;
+  shrinesBurned: number;
+  shipsLost: number;
   actions: Record<string, number>;
+  /** Doom by cause, summed over every year of every game. */
+  causes: Record<string, number>;
+  mythoi: number;
 }
 
 function simulate(games: number): Tally {
   const zero = () => Object.fromEntries(FACTION_IDS.map((f) => [f, 0])) as Record<FactionId, number>;
-  const t: Tally = { games, wins: zero(), seats: zero(), draws: 0, byPoints: 0, bySinking: 0, years: 0, knockedOut: 0, techs: 0, firstTechYear: [], actions: {} };
+  const t: Tally = {
+    games, wins: zero(), seats: zero(), by: { wards: 0, banished: 0, awakened: 0, sinking: 0 }, years: 0, sealed: 0,
+    broken: 0, doom: [], awoke: 0, horrorsSunk: 0, shrinesBurned: 0, shipsLost: 0, actions: {}, causes: {}, mythoi: 0,
+  };
   for (let seed = 0; seed < games; seed++) {
-    let game: Game = newGame(seed, factionsFor(seed, FACTION_IDS[seed % FACTION_IDS.length]!));
+    const faction = FACTION_IDS[seed % FACTION_IDS.length]!;
+    let game: Game = newGame(seed, faction);
     game = { ...game, players: game.players.map((p) => ({ ...p, controller: 'ai' as const })) };
-    let firstTech: number | null = null;
-    for (let i = 0; i < 6000 && !game.result; i++) {
+    for (let i = 0; i < 8000 && !game.result; i++) {
       const action = chooseAction(game);
       t.actions[action.type] = (t.actions[action.type] ?? 0) + 1;
-      if (action.type === 'study' && firstTech === null) firstTech = game.year;
+      const before = game;
       game = applyAction(game, action);
+      const shrines = (g: Game) => g.ports.filter((p) => p.owner === DEEP).length;
+      if (shrines(game) < shrines(before)) t.shrinesBurned += shrines(before) - shrines(game);
+      if (game.battle) {
+        const sunk = new Set(game.battle.throws.flatMap((th) => th.sunk));
+        for (const u of game.battle.combatants) {
+          if (!sunk.has(u.id) || game.battle.kind !== 'sea') continue;
+          if (u.owner === DEEP) t.horrorsSunk++;
+          else t.shipsLost++;
+        }
+      }
+      const mythos = game.yearEnd?.mythos;
+      if (mythos) {
+        t.mythoi++;
+        for (const c of mythos.causes) {
+          const key = /rite/.test(c.label) ? 'rites' : /ward/.test(c.label) ? 'broken wards' : /turns/.test(c.label) ? 'stir' : 'dreams';
+          t.causes[key] = (t.causes[key] ?? 0) + c.amount;
+        }
+        if (mythos.awoke) t.awoke++;
+      }
     }
-    for (const p of game.players) t.seats[p.faction]++;
-    const winner = game.result?.winner;
-    if (winner === null || winner === undefined) t.draws++;
-    else t.wins[game.players[winner]!.faction]++;
-    if (game.result?.by === 'points') t.byPoints++;
-    else t.bySinking++;
+    t.seats[faction]++;
+    if (game.result?.winner === 0) t.wins[faction]++;
+    if (game.result) t.by[game.result.by]++;
     t.years += game.year;
-    t.knockedOut += game.players.filter((p) => p.out).length;
-    t.techs += game.players.reduce((n, p) => n + p.techs.length, 0);
-    if (firstTech !== null) t.firstTechYear.push(firstTech);
+    t.sealed += game.players[0]!.scored.length;
+    t.broken += game.broken.length;
+    t.doom.push(game.deep.doom);
   }
   return t;
 }
@@ -55,12 +80,17 @@ describe.skipIf(!process.env.SIM)('balance', () => {
   it('reports', () => {
     const t = simulate(Number(process.env.SIM_GAMES ?? 200));
     const pct = (n: number, d: number) => `${((100 * n) / Math.max(1, d)).toFixed(0)}%`;
+    const avg = (n: number) => (n / t.games).toFixed(1);
+    const won = FACTION_IDS.reduce((n, f) => n + t.wins[f], 0);
     const lines = [
-      `${t.games} games, ${(t.years / t.games).toFixed(1)} years on average; ${pct(t.byPoints, t.games)} won on points, ${pct(t.bySinking, t.games)} by knock-out, ${t.draws} draws`,
+      `${t.games} games, ${avg(t.years)} years on average; the captain won ${pct(won, t.games)}`,
+      `  endings: ${Object.entries(t.by).map(([k, v]) => `${k} ${pct(v, t.games)}`).join(', ')}`,
       ...FACTION_IDS.map((f) => `  ${f.padEnd(10)} won ${pct(t.wins[f], t.seats[f])} of the ${t.seats[f]} games it played`),
-      `${(t.knockedOut / t.games).toFixed(2)} players knocked out a game; ${(t.techs / t.games / 3).toFixed(2)} techs a player; first tech in year ${(t.firstTechYear.reduce((a, b) => a + b, 0) / Math.max(1, t.firstTechYear.length)).toFixed(1)} (${pct(t.firstTechYear.length, t.games)} of games)`,
+      `${avg(t.sealed)} wards sealed and ${avg(t.broken)} broken a game; the Sleeper woke in ${pct(t.awoke, t.games)}; doom at the end ${avg(t.doom.reduce((a, b) => a + b, 0))}`,
+      `${avg(t.horrorsSunk)} horrors sunk, ${avg(t.shipsLost)} ships lost, ${avg(t.shrinesBurned)} shrines burned a game`,
+      `doom a year: ${Object.entries(t.causes).map(([k, v]) => `${k} ${(v / Math.max(1, t.mythoi)).toFixed(2)}`).join(', ')}`,
       `actions: ${Object.entries(t.actions).map(([k, v]) => `${k} ${(v / t.games).toFixed(1)}`).join(', ')}`,
     ];
     process.stdout.write(`\n${lines.join('\n')}\n`);
-  });
+  }, 600_000);
 });

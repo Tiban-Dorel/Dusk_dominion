@@ -1,52 +1,70 @@
 <script lang="ts">
-  import { FACTIONS } from '../engine/factions';
-  import { WIN_POINTS, type Player } from '../engine/game';
+  import { BROKEN_WARD_DOOM, DOOM_MAX, SLEEPER_STORY } from '../engine/deep';
+  import { WIN_POINTS } from '../engine/game';
   import { OBJECTIVES, type ObjectiveId } from '../engine/objectives';
-  import { FACTION_ART } from '../render/factions';
+  import { BROKEN_WARD_ICON, WARD_ICON } from '../render/deep';
 
   interface Props {
-    players: readonly Player[];
     revealed: readonly ObjectiveId[];
     hidden: number;
-    /** Which revealed objectives each player meets right now, by player id. */
-    meets: (player: Player, id: ObjectiveId) => boolean;
-    onplayer: (player: Player) => void;
+    sealed: readonly ObjectiveId[];
+    broken: readonly ObjectiveId[];
+    /** The last year each face-up ward can be sealed in. */
+    deadlines: Readonly<Partial<Record<ObjectiveId, number>>>;
+    year: number;
+    doom: number;
+    awake: boolean;
+    /** Whether the player meets a ward right now. */
+    meets: (id: ObjectiveId) => boolean;
   }
-  let { players, revealed, hidden, meets, onplayer }: Props = $props();
+  let { revealed, hidden, sealed, broken, deadlines, year, doom, awake, meets }: Props = $props();
+
+  /** Open wards first, the most urgent on top; then sealed, then broken. */
+  const order = (id: ObjectiveId) => (sealed.includes(id) ? 1000 : broken.includes(id) ? 2000 : (deadlines[id] ?? 999));
+  const wards = $derived([...revealed].sort((a, b) => order(a) - order(b)));
+
+  function due(id: ObjectiveId): string {
+    const last = deadlines[id];
+    if (last === undefined) return '';
+    if (last === year) return 'Breaks when this year ends';
+    return `Breaks after year ${last}`;
+  }
 </script>
 
-<h2>Objectives</h2>
+<h2>The Wards</h2>
 <p class="rule">
-  A new objective is turned face up each year. When the year ends, each side scores one face-up objective it meets, for a
-  victory point. The first to <span class="num">{WIN_POINTS}</span> points wins.
+  {SLEEPER_STORY.text}
+</p>
+<p class="rule">
+  A ward is sealed at the end of any year in which you meet it. Each ward must be sealed within three years of being
+  found, or it breaks and doom rises by <span class="num">{BROKEN_WARD_DOOM}</span>. Seal
+  <span class="num">{WIN_POINTS}</span> to win. Doom stands at <span class="num">{doom}</span> of
+  <span class="num">{DOOM_MAX}</span>{#if awake}: <b class="woke">the Sleeper is awake</b>{/if}.
 </p>
 
-{#each revealed.map((id) => OBJECTIVES[id]) as objective (objective.id)}
-  <section>
-    <h3>{objective.name}</h3>
-    <p>{objective.text}</p>
-    <ul>
-      {#each players as player (player.id)}
-        {@const done = player.scored.includes(objective.id)}
-        <li>
-          <button onclick={() => onplayer(player)}>
-            <svg viewBox="0 0 64 64" aria-hidden="true">{@html FACTION_ART[player.faction].emblem}</svg>
-            <span class="name">{FACTIONS[player.faction].name}</span>
-            <span class="state" class:done>{done ? 'Scored' : meets(player, objective.id) ? 'Met for now' : 'Not yet'}</span>
-            <svg class="mark" class:done viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="10" />
-              {#if done}<path d="m7 12.5 3.5 3.5L17 8.5" />{/if}
-            </svg>
-          </button>
-        </li>
-      {/each}
-    </ul>
-  </section>
-{/each}
+<ul>
+  {#each wards as id (id)}
+    {@const ward = OBJECTIVES[id]}
+    {@const done = sealed.includes(id)}
+    {@const lost = broken.includes(id)}
+    {@const now = !done && !lost && meets(id)}
+    {@const urgent = !done && !lost && deadlines[id] === year}
+    <li class:done class:lost class:urgent>
+      <svg class="seal" viewBox="0 0 48 48" aria-hidden="true">{@html lost ? BROKEN_WARD_ICON : WARD_ICON}</svg>
+      <div>
+        <h3>{ward.name}</h3>
+        <p>{ward.text}</p>
+        <p class="state">
+          {#if done}Sealed{:else if lost}Broken{:else}{now ? 'Met for now' : 'Not met'} · {due(id)}{/if}
+        </p>
+      </div>
+    </li>
+  {/each}
+</ul>
 
 {#if hidden > 0}
   <p class="hidden">
-    <span class="num">{hidden}</span> more {hidden === 1 ? 'objective lies' : 'objectives lie'} face down.
+    <span class="num">{hidden}</span> more {hidden === 1 ? 'ward lies' : 'wards lie'} hidden. One is found each year.
   </p>
 {/if}
 
@@ -66,70 +84,65 @@
     font-size: 1.1rem;
     line-height: 1.4;
   }
-  section {
-    margin-top: 20px;
+  .rule {
+    margin-top: 10px;
   }
-  .hidden {
-    margin-top: 20px;
-    opacity: 0.75;
+  b {
+    font-weight: 400;
   }
-  h3 {
-    font-size: 1.35rem;
-    color: var(--sun);
+  .woke {
+    color: #7be0a0;
   }
   ul {
     display: grid;
-    gap: 8px;
-    margin: 14px 0 0;
+    gap: 10px;
+    margin: 18px 0 0;
     padding: 0;
     list-style: none;
   }
-  button {
+  li {
     display: flex;
-    align-items: center;
     gap: 12px;
-    width: 100%;
-    padding: 8px 12px;
+    align-items: flex-start;
+    padding: 10px 12px;
     border: 1px solid #ffc48a33;
     border-radius: 12px;
     background: #26305c;
-    color: inherit;
-    font: inherit;
-    font-size: 1.1rem;
-    text-align: left;
-    cursor: pointer;
   }
-  button:hover {
-    border-color: var(--sun);
+  li.urgent {
+    border-color: #ff6b5e;
   }
-  button:focus-visible {
-    outline: 2px solid var(--sun);
-    outline-offset: 2px;
+  li.done {
+    background: #ffc48a1f;
   }
-  button svg {
+  li.lost {
+    opacity: 0.65;
+  }
+  .seal {
     flex: none;
-    width: 36px;
+    width: 40px;
   }
-  .name {
-    flex: 1;
-  }
-  .state.done {
+  h3 {
+    font-size: 1.3rem;
     color: var(--sun);
   }
-  button .mark {
-    width: 24px;
-    fill: none;
-    stroke: #f7e6d380;
-    stroke-width: 1.8;
-    stroke-linecap: round;
-    stroke-linejoin: round;
+  .lost h3 {
+    color: #ff9b8e;
+    text-decoration: line-through;
   }
-  .mark.done {
-    stroke: #3a1f3a;
-    stroke-width: 2.4;
+  .state {
+    font-size: 1rem;
+    opacity: 0.85;
   }
-  .mark.done circle {
-    fill: var(--sun);
-    stroke: var(--sun);
+  .urgent .state {
+    color: #ff9b8e;
+    opacity: 1;
+  }
+  .done .state {
+    color: var(--sun);
+  }
+  .hidden {
+    margin-top: 18px;
+    opacity: 0.75;
   }
 </style>

@@ -19,8 +19,8 @@
 
 <h2>{ashore ? 'Battle ashore!' : 'Battle!'}</h2>
 <p>
-  {place}: your <span class="num">{mine}</span> {unit(mine)} against
-  <span class="num">{theirs}</span> of {rival}. Play a battle card? The other side chooses in secret.
+  {place}: your <span class="num">{mine}</span> {unit(mine)} against {rival}{#if theirs > 1}
+    (<span class="num">{theirs}</span>){/if}. Play a battle card? The Deep knows no tricks, but it never flees.
 </p>
 
 <ul>

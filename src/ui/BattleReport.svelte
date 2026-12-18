@@ -1,8 +1,10 @@
 <script lang="ts">
   import { HIT_ABOVE, type Battle } from '../engine/battle';
   import { CARDS } from '../engine/cards';
-  import { FACTIONS } from '../engine/factions';
-  import type { Player, PlayerId } from '../engine/game';
+  import { FACTIONS, type FactionId } from '../engine/factions';
+  import { DROWNED, HORRORS } from '../engine/deep';
+  import { DEEP, type Player, type PlayerId } from '../engine/game';
+  import { DEEP_EMBLEM, drawHorror } from '../render/deep';
   import { drawDie } from '../render/dice';
   import { FACTION_ART } from '../render/factions';
   import { drawShip } from '../render/ship';
@@ -50,26 +52,53 @@
   });
   let skipped = $state(false);
 
-  const sides = $derived(
-    players
+  /** A side of the fight: one of the players, or the Deep. */
+  interface Side {
+    readonly id: PlayerId;
+    readonly name: string;
+    readonly emblem: string;
+    readonly dice: FactionId | 'deep';
+  }
+  /** What the Deep is called in this fight: the horrors in it, or the Drowned on their beach. */
+  const deepName = $derived.by(() => {
+    if (battle.kind === 'land') return DROWNED.name;
+    const kinds = [...new Set(battle.combatants.filter((u) => u.owner === DEEP).map((u) => u.horror ?? 'cultist'))];
+    if (kinds.length === 1) {
+      const n = battle.combatants.filter((u) => u.owner === DEEP).length;
+      return n === 1 || kinds[0] === 'sleeper' ? HORRORS[kinds[0]!].name : HORRORS[kinds[0]!].plural;
+    }
+    return 'The Deep';
+  });
+  const sides = $derived.by((): Side[] => {
+    const list: Side[] = players
       .filter((p) => battle.combatants.some((s) => s.owner === p.id))
-      .sort((a, b) => Number(b.id === me) - Number(a.id === me)),
-  );
+      .sort((a, b) => Number(b.id === me) - Number(a.id === me))
+      .map((p) => ({ id: p.id, name: FACTIONS[p.faction].name, emblem: FACTION_ART[p.faction].emblem, dice: p.faction }));
+    if (battle.combatants.some((u) => u.owner === DEEP)) list.push({ id: DEEP, name: deepName, emblem: DEEP_EMBLEM, dice: 'deep' });
+    return list;
+  });
+  const factionOf = (id: PlayerId) => players.find((p) => p.id === id)?.faction ?? 'lantern';
   const sunk = $derived(new Set(battle.throws.flatMap((t) => t.sunk)));
   const left = (player: PlayerId) => battle.combatants.filter((s) => s.owner === player && !sunk.has(s.id)).length;
 
   const ashore = $derived(battle.kind === 'land');
   const outcome = $derived.by(() => {
-    const rivals = sides.filter((p) => p.id !== me);
-    const names = rivals.map((p) => FACTIONS[p.faction].name).join(' and ');
     const mine = sides.some((p) => p.id === me);
     const standing = sides.filter((p) => left(p.id) > 0);
-    if (mine && left(me) > 0) return ashore ? `You win! The island is yours.` : `You win! ${names} ${rivals.length > 1 ? 'are' : 'is'} sunk here.`;
-    if (standing.length === 1) {
-      const name = FACTIONS[standing[0]!.faction].name;
-      return ashore ? `${name} holds the island.` : `${name} wins the battle.`;
+    const slain = battle.combatants.filter((u) => u.owner === DEEP && sunk.has(u.id));
+    const bounty = slain.reduce((n, u) => n + (u.horror ? HORRORS[u.horror].bounty : 0), 0);
+    const paid = bounty > 0 ? ` You earn ${bounty} ${bounty === 1 ? 'coin' : 'coins'} of bounty.` : '';
+    if (slain.some((u) => u.horror === 'sleeper')) return 'Ommoth goes down into the dark, and the sun goes up out of it!';
+    if (mine && left(me) > 0) {
+      if (ashore) return 'You win! The Drowned go back into the sea, and the island is yours.';
+      return `You win! The ${deepName.replace(/^The /, '').toLowerCase()} ${slain.length > 1 ? 'are' : 'is'} sent to the bottom.${paid}`;
     }
-    return ashore ? 'Nobody is left standing on the beach.' : 'Every side goes down together.';
+    if (standing.length === 1 && standing[0]!.id === DEEP) {
+      const hurt = battle.combatants.filter((u) => u.owner === DEEP && battle.hurt[u.id]).length > 0;
+      if (ashore) return 'The Drowned hold their beach.';
+      return hurt ? `The Deep wins, but carries its wounds away.${paid}` : `The Deep drags your ships under.${paid}`;
+    }
+    return ashore ? 'Nobody is left standing on the beach.' : `Both sides go down together.${paid}`;
   });
   /** A soldier with a musket, for troops ashore. */
   const TROOP =
@@ -90,14 +119,15 @@
 <h2>{ashore ? 'Battle ashore!' : 'Battle!'}</h2>
 <p>
   Each {ashore ? 'troop' : 'ship'} rolls a die. <span class="num">{HIT_ABOVE + 1}</span> or more
-  {ashore ? 'cuts down an enemy; troops holding their island hit one lower' : 'sinks an enemy'}.
+  {ashore ? 'cuts down an enemy; troops holding their island hit one lower' : 'is a hit'}.{#if !ashore && battle.combatants.some((u) => (u.hp ?? 1) > 1)}
+    Krakens and worse roll more dice, and take more hits to kill.{/if}
 </p>
 
 <div class="sides" style:grid-template-columns="repeat({sides.length}, minmax(0, 1fr))">
   {#each sides as player (player.id)}
     <section>
-      <svg class="emblem" viewBox="0 0 64 64" aria-hidden="true">{@html FACTION_ART[player.faction].emblem}</svg>
-      <h3>{FACTIONS[player.faction].name}</h3>
+      <svg class="emblem" viewBox="0 0 64 64" aria-hidden="true">{@html player.emblem}</svg>
+      <h3 class:deep={player.id === DEEP}>{player.name}</h3>
       {#if battle.cards[player.id]}
         {@const card = CARDS[battle.cards[player.id]!]}
         <p class="card" title={card.text}>{card.name}</p>
@@ -106,11 +136,11 @@
         {#each battle.combatants.filter((s) => s.owner === player.id) as ship (ship.id)}
           {#if ashore}
             <svg class="boat troop" class:sunk={sunkSoFar.has(ship.id)} class:slow={last && !skipped} viewBox="-24 -42 48 76" aria-hidden="true">
-              {@html TROOP.replace('COLOR', COAT[player.faction] ?? '#888')}
+              {@html TROOP.replace('COLOR', player.id === DEEP ? '#2f5a48' : (COAT[factionOf(player.id)] ?? '#888')).replace('#f3c2a0', player.id === DEEP ? '#9fc8b0' : '#f3c2a0')}
             </svg>
           {:else}
             <svg class="boat" class:sunk={sunkSoFar.has(ship.id)} class:slow={last && !skipped} viewBox="-50 -42 100 84" aria-hidden="true">
-              {@html drawShip(player.faction)}
+              {@html ship.horror ? drawHorror(ship.horror) : drawShip(factionOf(player.id))}
             </svg>
           {/if}
         {/each}
@@ -120,7 +150,7 @@
           {#each current.rolls.filter((r) => r.owner === player.id) as roll, i (i)}
             <div class="die" class:hit={roll.hit && !roll.blocked} class:extra={roll.shipId === null}>
               <svg viewBox="0 0 48 48" role="img" aria-label="{roll.value}{roll.blocked ? ', a hit, blocked' : roll.hit ? ', a hit' : ''}{roll.shipId === null ? ', the extra die' : ''}">
-                {@html drawDie(player.faction, roll.value, roll.hit && !roll.blocked)}
+                {@html drawDie(player.dice, roll.value, roll.hit && !roll.blocked)}
               </svg>
               {#if roll.blocked}
                 <svg class="shield" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c3.5 2 7 2.6 9.5 2.2C21.5 14 18 19.5 12 22 6 19.5 2.5 14 2.5 4.2 5 4.6 8.5 4 12 2Z" /></svg>
@@ -168,6 +198,9 @@
   }
   h3 {
     font-size: 1.15rem;
+  }
+  h3.deep {
+    color: #7be0a0;
   }
   .emblem {
     width: 52px;

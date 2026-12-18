@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { FACTIONS } from '../engine/factions';
   import { victoryPoints, type Game, type PlayerId } from '../engine/game';
   import { roseWindow } from '../render/rose';
   import { onMount } from 'svelte';
@@ -13,25 +12,17 @@
   let { game, me, onplayagain }: Props = $props();
 
   const player = $derived(game.players[me]!);
-  const rivals = $derived(
-    game.players
-      .filter((p) => p.id !== me)
-      .map((p) => FACTIONS[p.faction].name)
-      .join(' and '),
-  );
   const won = $derived(game.result?.winner === me);
   const points = $derived(victoryPoints(player));
-  const winner = $derived(game.result?.winner ?? null);
-  const champion = $derived(winner === null ? rivals : FACTIONS[game.players[winner]!.faction].name);
+  const by = $derived(game.result?.by ?? 'sinking');
+  const title = $derived(
+    by === 'wards' ? 'The Sleeper is bound' : by === 'banished' ? 'Dawn' : by === 'awakened' ? 'The last dusk' : 'Lost at sea',
+  );
   const story = $derived.by(() => {
-    if (game.result?.by === 'points') {
-      if (won) return `Your name is sung in every port. ${rivals} will pay the tithe to you now.`;
-      if (winner === null) return `The race ends level at the top. The sea keeps every name.`;
-      return `${champion} has outplayed you on the open sea. Your ships still sail, but the dusk is theirs.`;
-    }
-    if (won) return `${rivals} lie at the bottom of the sea, and the dusk is yours.`;
-    if (player.out) return `Your last port is ash and your last ship is lost. ${champion} will collect what is left.`;
-    return `The sea is quiet, and nobody is left to claim it.`;
+    if (by === 'wards') return `The fifth ward is sealed, and Ommoth sinks back into the dark under the Maw. It will sleep for another age, and the Gloaming Choir will have to wait.`;
+    if (by === 'banished') return `Ommoth, the Drowned Sun, goes down for the last time, and the sun it swallowed comes back up out of the sea. For the first time in living memory, it is morning.`;
+    if (by === 'awakened') return `The year runs out with Ommoth still on the Maw. It opens its eye, the sun inside it goes out, and the dusk becomes night for good.`;
+    return `Your last port is ash and your last ship is lost. There is nobody left to stand against the Choir, and the Sleeper wakes in its own time.`;
   });
 
   const focus = (button: HTMLButtonElement) => button.focus();
@@ -59,11 +50,11 @@
 <main class:won>
   <svg viewBox="-110 -110 220 220" aria-hidden="true" bind:this={rose}>{@html roseWindow(player.faction, won ? 'dawn' : 'night')}</svg>
   <div>
-    <h1>{won ? 'Victory' : winner === null && game.result?.by === 'points' ? 'A draw' : 'Defeat'}</h1>
+    <h1>{title}</h1>
     <p>{story}</p>
     <p class="tally">
       Year <span class="num">{game.year}</span>, <span class="num">{points}</span>
-      victory {points === 1 ? 'point' : 'points'}
+      {points === 1 ? 'ward' : 'wards'} sealed, doom <span class="num">{game.deep.doom}</span>
     </p>
     <button use:focus onclick={onplayagain}>Play again</button>
   </div>
