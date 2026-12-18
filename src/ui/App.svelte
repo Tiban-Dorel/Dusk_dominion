@@ -1230,7 +1230,7 @@
 
 <Dialog open={panel === 'beast'} label="The Deep" onclose={() => closePanel('beast')}>
   {#if beast}
-    <Bestiary {beast} />
+    <Bestiary {beast} doom={game.deep.doom} />
   {/if}
 </Dialog>
 

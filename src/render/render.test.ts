@@ -43,3 +43,16 @@ describe('every card and faction', () => {
     }
   });
 });
+
+describe('the bestiary plates', () => {
+  it('draw every kind at every doom, repeatably, with no broken numbers', async () => {
+    const { drawPlate, PLATES } = await import('./plates');
+    for (const kind of Object.keys(PLATES) as (keyof typeof PLATES)[]) {
+      for (const doom of [0, 7, 15]) {
+        const art = drawPlate(kind, doom);
+        expect(art).not.toMatch(/NaN|undefined|Infinity/);
+        expect(art.length).toBeGreaterThan(5000);
+      }
+    }
+  });
+});

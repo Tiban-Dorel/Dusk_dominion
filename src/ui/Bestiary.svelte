@@ -10,18 +10,20 @@
 
 <script lang="ts">
   import { DROWNED, HORRORS, SHRINE } from '../engine/deep';
-  import { DEEP_EMBLEM, drawHorror, drawShrine } from '../render/deep';
+  import { drawPlate, PLATE_VIEWBOX, PLATES } from '../render/plates';
 
   interface Props {
     beast: Beast;
+    /** How close the Sleeper is to waking: the plate cracks, and eyes open, as it rises. */
+    doom: number;
   }
-  let { beast }: Props = $props();
+  let { beast, doom }: Props = $props();
 
   const info = $derived.by(() => {
-    if (beast.kind === 'shrine') return { name: SHRINE.name, text: SHRINE.text, art: drawShrine(), line: 'Launches a Choir ship each year' };
+    if (beast.kind === 'shrine') return { name: SHRINE.name, text: SHRINE.text, line: 'Launches a Choir ship each year' };
     if (beast.kind === 'drowned') {
       const n = beast.count;
-      return { name: DROWNED.name, text: DROWNED.text, art: null, line: `${n} ${n === 1 ? 'walks' : 'walk'} this island` };
+      return { name: DROWNED.name, text: DROWNED.text, line: `${n} ${n === 1 ? 'walks' : 'walk'} this island` };
     }
     const h = HORRORS[beast.kind];
     const hp = beast.hp ?? h.hp;
@@ -31,23 +33,24 @@
       h.hp > 1 && `${hp} ${hp === 1 ? 'hit' : 'hits'} left`,
       h.bounty > 0 && `${h.bounty} ${h.bounty === 1 ? 'coin' : 'coins'} bounty`,
     ].filter(Boolean);
-    return { name: h.name, text: h.text, art: drawHorror(h.kind), line: parts.join(' · ') };
+    return { name: h.name, text: h.text, line: parts.join(' · ') };
   });
+  const plate = $derived(PLATES[beast.kind]);
 </script>
 
 <p class="who">A thing of the Deep</p>
-<header>
-  {#if info.art}
-    <svg class="art" viewBox="-60 -70 120 100" aria-hidden="true">{@html info.art}</svg>
-  {:else}
-    <svg class="art emblem" viewBox="0 0 64 64" aria-hidden="true">{@html DEEP_EMBLEM}</svg>
-  {/if}
-  <div>
+<div class="entry">
+  <svg class="plate" viewBox={PLATE_VIEWBOX} role="img" aria-label="Plate {plate.numeral}: {info.name}">{@html drawPlate(beast.kind, doom)}</svg>
+  <div class="words">
     <h2>{info.name}</h2>
     <p class="line">{info.line}</p>
+    <p class="text">{info.text}</p>
   </div>
-</header>
-<p>{info.text}</p>
+</div>
+<blockquote>
+  <p>“{plate.quote}”</p>
+  <footer>— {plate.source}</footer>
+</blockquote>
 
 <style>
   h2,
@@ -59,31 +62,59 @@
     padding-right: 34px;
     opacity: 0.75;
   }
-  header {
+  .entry {
     display: flex;
-    align-items: center;
-    gap: 14px;
-    margin: 10px 0 14px;
+    align-items: flex-start;
+    gap: 16px;
+    margin: 12px 0 14px;
   }
-  .art {
+  .plate {
     flex: none;
-    width: 120px;
-    filter: drop-shadow(0 0 12px #7be0a055);
+    width: clamp(116px, 34vw, 150px);
+    filter: drop-shadow(0 6px 14px #000a) drop-shadow(0 0 18px #7be0a022);
   }
-  .art.emblem {
-    width: 72px;
+  .plate :global(.pulse) {
+    animation: pulse 5s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.35;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .plate :global(.pulse) {
+      animation: none;
+    }
   }
   h2 {
     font-size: 1.6rem;
+    line-height: 1.1;
     color: #7be0a0;
   }
   .line {
-    margin-top: 4px;
+    margin: 6px 0 10px;
     font-size: 1rem;
     opacity: 0.85;
   }
-  p {
-    font-size: 1.1rem;
+  .text {
+    font-size: 1.05rem;
     line-height: 1.45;
+  }
+  blockquote {
+    margin: 0;
+    padding: 10px 0 0;
+    border-top: 1px solid #7be0a033;
+    font-style: italic;
+    opacity: 0.8;
+  }
+  blockquote p {
+    font-size: 1.05rem;
+    line-height: 1.4;
+  }
+  footer {
+    margin-top: 4px;
+    text-align: right;
+    font-size: 0.95rem;
+    opacity: 0.8;
   }
 </style>
