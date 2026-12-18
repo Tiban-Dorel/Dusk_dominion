@@ -18,7 +18,7 @@ const sail = (game: Game): Game => {
 };
 const sailTo = (game: Game, to: Hex, ...shipIds: number[]) => applyAction(game, { type: 'move', shipIds, to });
 const portOf = (game: Game) => portsOf(game, 0)[0]!;
-const shipAt = (at: Hex) => ({ type: 'build', at, ships: 1, troops: 0, exhaust: [] }) as const;
+const shipAt = (at: Hex) => ({ type: 'build', at, ships: { brigantine: 1 }, troops: 0, exhaust: [] }) as const;
 const build = (game: Game) => applyAction(game, shipAt(portOf(game)));
 type Spec = [PlayerId, Hex, Partial<Ship>?];
 /** Replaces every ship, the Deep's too: [owner, hex, extra] triples, with ids from 1. */
@@ -188,7 +188,7 @@ describe('building', () => {
   it('costs a token and two coins, and needs room in port', () => {
     const rich = edit(fresh(12), { coins: 10 });
     let game = build(rich);
-    expect(game.ships.at(-1)).toEqual({ id: 3, owner: 0, hex: portOf(game), troops: 0, plated: false });
+    expect(game.ships.at(-1)).toEqual({ id: 3, owner: 0, hex: portOf(game), troops: 0, plated: false, hull: 'brigantine' });
     expect(game.players[0]!.tokens.action).toBe(2);
     expect(coins(game)).toBe(10 - BUILD_COST);
     game = build(game);
@@ -404,9 +404,9 @@ describe('market', () => {
 describe('events', () => {
   it('has a blessing and a curse for every terrain', () => {
     const terrains = Object.keys(TALES) as Terrain[];
-    expect(terrains).toHaveLength(9);
+    expect(terrains).toHaveLength(11);
     const titles = terrains.flatMap((t) => [TALES[t].blessing.title, TALES[t].curse.title]);
-    expect(new Set(titles).size).toBe(18);
+    expect(new Set(titles).size).toBe(22);
   });
 
   it('happens each year on a tile where the player has a ship', () => {

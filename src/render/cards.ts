@@ -305,6 +305,13 @@ const ARCANA: Record<CardKind, string> = {
     `<path d="M36 52l-3-8 6 4M64 52l3-8-6 4M50 56l0-14-4 6M50 42l4 6" fill="${GOLD}" stroke="${GOLD}" stroke-width="1.4" stroke-linejoin="round"/>` +
     `<path d="M24 104q6-8 12 0t12 0 12 0 12 0 12 0" ${line(2, '#6fb3b4')}/>` +
     `<path d="M44 72l-6-6M56 72l6-6" ${line(1.4, '#e0609a')}/>`,
+  // A sea wall of piled stones, a wave breaking on it, and a cottage safe behind.
+  breakwater:
+    `<path d="M24 104h52" ${line(1.4)}/><path d="M58 84h14l4 20H54Z" fill="#f3e3c4" stroke="${PALE}" stroke-width="1.3" stroke-linejoin="round"/>` +
+    `<path d="M56 84l9-9 9 9" fill="#8a4f45" stroke="${PALE}" stroke-width="1.3" stroke-linejoin="round"/><rect x="62" y="91" width="5" height="6" fill="${SUN}"/>` +
+    `<path d="M40 104V72h12v32" fill="#6b6478" stroke="${PALE}" stroke-width="1.4"/><path d="M40 80h12M40 88h12M40 96h12M46 72v8M44 80v8M48 88v8M45 96v8" ${line(0.9, INK)}/>` +
+    `<path d="M22 100c4-18 10-30 18-34-6 8-7 14-4 18 3-6 7-8 10-8-10 6-12 14-10 24" fill="#3f8fb2" stroke="${PALE}" stroke-width="1.4" stroke-linejoin="round"/>` +
+    `<path d="M28 74c2-3 5-5 8-6M26 82c1-2 3-4 5-5" ${line(1.2)}/>`,
   // A doubloon stamped with a skull, gone green.
   cursed:
     `<circle cx="50" cy="78" r="22" fill="#6f7f5c" stroke="#c9d6a8" stroke-width="1.8"/><circle cx="50" cy="78" r="17" ${line(1, '#c9d6a8')}/>` +

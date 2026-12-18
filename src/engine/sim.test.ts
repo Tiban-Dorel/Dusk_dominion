@@ -1,6 +1,6 @@
 import { describe, it } from 'vitest';
 import { chooseAction } from './ai';
-import { DEEP } from './deep';
+import { DEEP, OLD_ONE_IDS, type OldOneId } from './deep';
 import { FACTION_IDS, type FactionId } from './factions';
 import { applyAction, newGame, type Game, type Result } from './game';
 
@@ -8,7 +8,8 @@ declare const process: { env: Record<string, string | undefined>; stdout: { writ
 
 /**
  * The balance harness: many games with the AI captain in the player's chair against the Deep, and a report of how they
- * ended. Skipped in the normal test run; `npm run sim` runs it, and SIM_GAMES sets how many games.
+ * ended, for each Great Old One. Skipped in the normal test run; `npm run sim` runs it, SIM_GAMES sets how many games
+ * against each, and SIM_FOES (comma-separated) which Old Ones.
  */
 
 interface Tally {
@@ -30,7 +31,7 @@ interface Tally {
   mythoi: number;
 }
 
-function simulate(games: number): Tally {
+function simulate(games: number, foe: OldOneId): Tally {
   const zero = () => Object.fromEntries(FACTION_IDS.map((f) => [f, 0])) as Record<FactionId, number>;
   const t: Tally = {
     games, wins: zero(), seats: zero(), by: { wards: 0, banished: 0, awakened: 0, sinking: 0 }, years: 0, sealed: 0,
@@ -38,7 +39,7 @@ function simulate(games: number): Tally {
   };
   for (let seed = 0; seed < games; seed++) {
     const faction = FACTION_IDS[seed % FACTION_IDS.length]!;
-    let game: Game = newGame(seed, faction);
+    let game: Game = newGame(seed, faction, foe);
     game = { ...game, players: game.players.map((p) => ({ ...p, controller: 'ai' as const })) };
     for (let i = 0; i < 8000 && !game.result; i++) {
       const action = chooseAction(game);
@@ -59,7 +60,7 @@ function simulate(games: number): Tally {
       if (mythos) {
         t.mythoi++;
         for (const c of mythos.causes) {
-          const key = /rite/.test(c.label) ? 'rites' : /ward/.test(c.label) ? 'broken wards' : /turns/.test(c.label) ? 'stir' : 'dreams';
+          const key = /ward/.test(c.label) ? 'broken wards' : c === mythos.causes[0] ? 'stir' : /Dream/.test(c.label) ? 'dreams' : 'rites';
           t.causes[key] = (t.causes[key] ?? 0) + c.amount;
         }
         if (mythos.awoke) t.awoke++;
@@ -78,12 +79,18 @@ function simulate(games: number): Tally {
 
 describe.skipIf(!process.env.SIM)('balance', () => {
   it('reports', () => {
-    const t = simulate(Number(process.env.SIM_GAMES ?? 200));
+    const foes = (process.env.SIM_FOES?.split(',') as OldOneId[] | undefined) ?? OLD_ONE_IDS;
+    for (const foe of foes) report(foe, simulate(Number(process.env.SIM_GAMES ?? 200), foe));
+  }, 1_800_000);
+});
+
+function report(foe: OldOneId, t: Tally): void {
+  {
     const pct = (n: number, d: number) => `${((100 * n) / Math.max(1, d)).toFixed(0)}%`;
     const avg = (n: number) => (n / t.games).toFixed(1);
     const won = FACTION_IDS.reduce((n, f) => n + t.wins[f], 0);
     const lines = [
-      `${t.games} games, ${avg(t.years)} years on average; the captain won ${pct(won, t.games)}`,
+      `— ${foe}: ${t.games} games, ${avg(t.years)} years on average; the captain won ${pct(won, t.games)}`,
       `  endings: ${Object.entries(t.by).map(([k, v]) => `${k} ${pct(v, t.games)}`).join(', ')}`,
       ...FACTION_IDS.map((f) => `  ${f.padEnd(10)} won ${pct(t.wins[f], t.seats[f])} of the ${t.seats[f]} games it played`),
       `${avg(t.sealed)} wards sealed and ${avg(t.broken)} broken a game; the Sleeper woke in ${pct(t.awoke, t.games)}; doom at the end ${avg(t.doom.reduce((a, b) => a + b, 0))}`,
@@ -92,5 +99,5 @@ describe.skipIf(!process.env.SIM)('balance', () => {
       `actions: ${Object.entries(t.actions).map(([k, v]) => `${k} ${(v / t.games).toFixed(1)}`).join(', ')}`,
     ];
     process.stdout.write(`\n${lines.join('\n')}\n`);
-  }, 600_000);
-});
+  }
+}

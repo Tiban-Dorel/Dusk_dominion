@@ -9,18 +9,22 @@
 </script>
 
 <script lang="ts">
-  import { DROWNED, HORRORS, SHRINE } from '../engine/deep';
+  import { DROWNED, HORRORS, OLD_ONES, type OldOneId } from '../engine/deep';
   import { drawPlate, PLATE_VIEWBOX, PLATES } from '../render/plates';
 
   interface Props {
     beast: Beast;
     /** How close the Sleeper is to waking: the plate cracks, and eyes open, as it rises. */
     doom: number;
+    foe?: OldOneId;
   }
-  let { beast, doom }: Props = $props();
+  let { beast, doom, foe = 'ommoth' }: Props = $props();
 
   const info = $derived.by(() => {
-    if (beast.kind === 'shrine') return { name: SHRINE.name, text: SHRINE.text, line: 'Launches a Choir ship each year' };
+    if (beast.kind === 'shrine') {
+      const old = OLD_ONES[foe];
+      return { name: old.shrine.name, text: old.shrine.text, line: `Launches a ${HORRORS[old.servant].name.toLowerCase()} each year` };
+    }
     if (beast.kind === 'drowned') {
       const n = beast.count;
       return { name: DROWNED.name, text: DROWNED.text, line: `${n} ${n === 1 ? 'walks' : 'walk'} this island` };

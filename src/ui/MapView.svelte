@@ -5,6 +5,7 @@
   import { claimAt, DEEP, holderOf, type Claim, type Garrison, type PlayerId, type Port, type Ship } from '../engine/game';
   import { CENTER, hexDistance, hexKey, type Hex } from '../engine/hex';
   import { ISLANDS, TERRAIN_NAMES, worthOf, type GameMap, type Tile } from '../engine/map';
+  import type { OldOneId } from '../engine/deep';
   import { DEEP_COLOR, drawMaw, drawShrine, HORROR_DEFS } from '../render/deep';
   import { ACTION_TOKEN, COIN_ICON, MANA_ICON } from '../render/icons';
   import { boundsOf, HEX_HEIGHT, HEX_SIZE, hexToPoint, pointToHex, type Point } from '../render/layout';
@@ -31,6 +32,11 @@
     factionOf: (player: PlayerId) => FactionId;
     /** True once the Sleeper has risen from the Maw. */
     awake?: boolean;
+    /** The Old One, whose shrines are drawn on the Deep's ports. */
+    foe?: OldOneId;
+    /** Islands foundering, which the tide will drown next, and islands behind a breakwater. */
+    foundering?: readonly Hex[];
+    walls?: readonly Hex[];
     insets: Insets;
     selected: Tile | null;
     /** Tiles to light up as destinations. */
@@ -58,7 +64,7 @@
     ready?: boolean;
   }
   let {
-    map, ports, ships, garrisons, claims, me, factionOf, awake = false, insets, selected, targets, canGrab, armed, battleAt, hovered, grabbedShip, ontap,
+    map, ports, ships, garrisons, claims, me, factionOf, awake = false, foe = 'ommoth', foundering = [], walls = [], insets, selected, targets, canGrab, armed, battleAt, hovered, grabbedShip, ontap,
     onshipgrab, ontargetkey, zoomed = $bindable(false), moving = $bindable(false), ready = $bindable(false),
   }: Props = $props();
 
@@ -576,11 +582,29 @@
             <path d="M1 -16h22l-5 7 5 7H1Z" fill={ringOf(garrison.owner)} stroke="#0d1226" stroke-width="1.4" />
             <circle cx="0" cy="18" r="12" fill="#0d1226e0" stroke={ringOf(garrison.owner)} stroke-width="2.4" />
             <text y="23.5" text-anchor="middle" class="count">{garrison.count}</text>
+            {#if (garrison.captains ?? 0) > 0}
+              <!-- A captain ashore: a tricorn on the banner. -->
+              <path d="M5 -6Q12 -16 19 -6Q15 -8 12 -7Q9 -8 5 -6Z" fill="#f0b55a" stroke="#0d1226" stroke-width=".8" />
+            {/if}
+          </g>
+        {/each}
+        {#each foundering as hex (hexKey(hex))}
+          {@const at = hexToPoint(hex)}
+          <!-- Foundering: the sea already lapping over the island, in rings of pale water. -->
+          <g transform="translate({at.x} {at.y})" aria-hidden="true" class="founder">
+            <path d={OUTLINE} fill="#3f8fb0" fill-opacity=".28" stroke="#9fe8ff" stroke-width="4" stroke-dasharray="14 10" />
+          </g>
+        {/each}
+        {#each walls as hex (hexKey(hex))}
+          {@const at = hexToPoint(hex)}
+          <!-- A breakwater: a stone sea wall round the island's shore. -->
+          <g transform="translate({at.x} {at.y})" aria-hidden="true">
+            <path d={OUTLINE} fill="none" stroke="#c9bca4" stroke-width="7" stroke-dasharray="18 5" opacity=".85" />
           </g>
         {/each}
         {#each ports as port (hexKey(port.hex))}
           {@const at = hexToPoint(port.hex)}
-          <g transform="translate({at.x} {at.y - PORT_RISE})" aria-hidden="true">{@html port.owner === DEEP ? drawShrine() : drawPort(factionOf(port.owner))}</g>
+          <g transform="translate({at.x} {at.y - PORT_RISE})" aria-hidden="true">{@html port.owner === DEEP ? drawShrine(foe) : drawPort(factionOf(port.owner))}</g>
         {/each}
         {#if selectedAt}
           {#key selectedAt}
@@ -623,6 +647,8 @@
             faded={ship.id === grabbedShip}
             troops={ship.troops ?? 0}
             plated={ship.plated ?? false}
+            hull={ship.hull ?? 'brigantine'}
+            captains={ship.captains ?? 0}
           />
         {/each}
       </g>

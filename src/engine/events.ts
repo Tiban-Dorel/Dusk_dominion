@@ -141,6 +141,30 @@ export const TALES: Record<Terrain, Tale> = {
       effect: { type: 'coins', amount: -1 },
     },
   },
+  sunken: {
+    blessing: {
+      title: 'Treasure Under Glass',
+      text: 'Through the clear water you can see the island’s strongroom, its door open. Your divers bring up what the tide left.',
+      effect: { type: 'coins', amount: 2 },
+    },
+    curse: {
+      title: 'The Bells Below',
+      text: 'All night the church bell of the drowned island rings under your keel. In the morning nobody will go aloft.',
+      effect: { type: 'tokens', amount: -1 },
+    },
+  },
+  atlantis: {
+    blessing: {
+      title: 'The Court’s Library',
+      text: 'A drowned librarian of Atlantis hands you a book through a window, and goes back to its work.',
+      effect: { type: 'card', kind: 'astrolabe' },
+    },
+    curse: {
+      title: 'The Court Takes Notice',
+      text: 'Pale faces watch from every window of the risen city, and your crew loses the will to fight.',
+      effect: { type: 'draw', amount: -1 },
+    },
+  },
 };
 
 /** What an event did, for the year's report. */

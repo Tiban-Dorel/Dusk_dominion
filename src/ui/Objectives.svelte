@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { BROKEN_WARD_DOOM, DOOM_MAX, DREADS, SLEEPER_STORY } from '../engine/deep';
+  import { BROKEN_WARD_DOOM, DOOM_MAX, OLD_ONES, dreadsOf, type OldOneId } from '../engine/deep';
   import { WIN_POINTS } from '../engine/game';
   import { OBJECTIVES, type ObjectiveId } from '../engine/objectives';
   import { BROKEN_WARD_ICON, WARD_ICON } from '../render/deep';
@@ -18,8 +18,11 @@
     awake: boolean;
     /** Whether the player meets a ward right now. */
     meets: (id: ObjectiveId) => boolean;
+    /** The Old One the wards are against. */
+    foe?: OldOneId;
   }
-  let { revealed, hidden, sealed, broken, deadlines, year, doom, dread, awake, meets }: Props = $props();
+  let { revealed, hidden, sealed, broken, deadlines, year, doom, dread, awake, meets, foe = 'ommoth' }: Props = $props();
+  const old = $derived(OLD_ONES[foe]);
 
   /** Open wards first, the most urgent on top; then sealed, then broken. */
   const order = (id: ObjectiveId) => (sealed.includes(id) ? 1000 : broken.includes(id) ? 2000 : (deadlines[id] ?? 999));
@@ -35,16 +38,17 @@
 
 <h2>The Wards</h2>
 <p class="rule">
-  {SLEEPER_STORY.text}
+  {old.story}
 </p>
+<p class="rule">{old.howTo}</p>
 <p class="rule">
   A ward is sealed at the end of any year in which you meet it. Each ward must be sealed within three years of being
   found, or it breaks and doom rises by <span class="num">{BROKEN_WARD_DOOM}</span>. Seal
   <span class="num">{WIN_POINTS}</span> to win. Doom stands at <span class="num">{doom}</span> of
-  <span class="num">{DOOM_MAX}</span>{#if awake}: <b class="woke">the Sleeper is awake</b>{/if}.
+  <span class="num">{DOOM_MAX}</span>{#if awake}: <b class="woke">{old.name.split(',')[0]} is awake</b>{/if}.
 </p>
 <!-- What despair brings stays a secret until it comes. -->
-{#each DREADS.slice(0, dread) as mark (mark.id)}
+{#each dreadsOf(foe).slice(0, dread) as mark (mark.id)}
   <p class="rule"><b>{mark.title}.</b> {mark.ever}</p>
 {/each}
 

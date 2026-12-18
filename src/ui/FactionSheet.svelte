@@ -2,6 +2,8 @@
   import { CARDS, type CardKind } from '../engine/cards';
   import { FACTIONS } from '../engine/factions';
   import { stats, victoryPoints, type Player } from '../engine/game';
+  import { CAPTAIN, CAPTAIN_COST, HULL_IDS, HULLS } from '../engine/hulls';
+  import { holdOf, knowsHull, reachOf, shipCost } from '../engine/stats';
   import { TECHS } from '../engine/tech';
   import { FACTION_ART } from '../render/factions';
   import { ACTION_TOKEN, COIN_ICON, FLEET_ICON, LORE_ICON } from '../render/icons';
@@ -25,6 +27,19 @@
   });
 
   const faction = $derived(FACTIONS[player.faction]);
+  /** The hulls this player can build, with what each costs, carries and how far it sails. */
+  const hulls = $derived(
+    HULL_IDS.map((id) => ({
+      id,
+      name: HULLS[id].name,
+      known: knowsHull(player, id),
+      needs: HULLS[id].needs ? TECHS[HULLS[id].needs!].name : null,
+      cost: shipCost(s, id),
+      hold: holdOf(s, id),
+      reach: reachOf(s, id),
+    })),
+  );
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   const tokens = $derived(player.tokens);
   const points = $derived(victoryPoints(player));
   const art = $derived(FACTION_ART[faction.id]);
@@ -66,11 +81,27 @@
   <svg viewBox="-50 -42 100 84" aria-hidden="true">{@html drawShip(faction.id)}</svg>
   <p>
     <b><span class="num">{shipCount}</span> {shipCount === 1 ? 'ship' : 'ships'}, <span class="num">{troops}</span> {troops === 1 ? 'troop' : 'troops'}</b><br />
-    An action token sails ships {s.range === 1 ? 'one tile' : 'up to two tiles'}, or builds ships and troops in port.
-    Troops go ashore by themselves when their ships reach an island, and claim it. A ship costs <span class="num">{s.buildCost}</span> {s.buildCost === 1 ? 'coin' : 'coins'},
-    and a coin raises <span class="num">{s.recruit}</span> troops. Each ship carries <span class="num">{s.hold}</span> troops.
+    An action token sails ships, or builds ships, troops and captains in port. Troops go ashore by themselves when their
+    ships reach an island, and claim it. A coin raises <span class="num">{s.recruit}</span> troops.
   </p>
 </div>
+<ul class="hulls">
+  {#each hulls as h (h.id)}
+    <li class:locked={!h.known}>
+      <b>{h.name}</b>
+      {#if h.known}
+        {plural(h.cost, 'coin', 'coins')}, carries {plural(h.hold, 'troop', 'troops')}, sails {plural(h.reach, 'tile', 'tiles')}.
+      {:else}
+        Needs {h.needs}.
+      {/if}
+    </li>
+  {/each}
+  <li>
+    <b>{CAPTAIN.name}</b>
+    {plural(CAPTAIN_COST, 'coin', 'coins')}; you may have {s.captains === 1 ? 'one' : s.captains} at once. Hits two lower than a troop and shrugs
+    off the first hit.
+  </li>
+</ul>
 
 <h3>Technologies</h3>
 {#if player.techs.length > 0}
@@ -105,6 +136,13 @@
 {/if}
 
 <style>
+  .hulls {
+    margin: 4px 0 12px;
+    padding-left: 1.1em;
+  }
+  .hulls li.locked {
+    opacity: 0.6;
+  }
   header {
     display: flex;
     align-items: center;

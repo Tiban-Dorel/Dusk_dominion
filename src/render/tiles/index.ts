@@ -4,6 +4,7 @@ import { GLASS_DEFS } from '../glass/glass';
 import { hexToPoint } from '../layout';
 import { SHIP_DEFS } from '../ship';
 import { beach } from './beach';
+import { risenCity, sunkenIsland } from './drowned';
 import { haunted } from './haunted';
 import { jungle } from './jungle';
 import { kelp } from './kelp';
@@ -26,6 +27,8 @@ const WINDOWS: Record<Terrain, ((rng: Rng) => Medallion) | null> = {
   temple: marineTemple,
   ruins: ruinedTemple,
   wreck: shipwreck,
+  sunken: sunkenIsland,
+  atlantis: risenCity,
 };
 
 /** Gradients, clips and ship models shared by every tile. Place once inside the map's <svg>. */

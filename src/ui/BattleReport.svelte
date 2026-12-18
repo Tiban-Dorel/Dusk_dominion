@@ -15,8 +15,11 @@
     players: readonly Player[];
     me: PlayerId;
     ondone: () => void;
+    /** Whether the fight is on the risen city of Atlantis, whose defenders are the Sunken Court. */
+    court?: boolean;
   }
-  let { battle, players, me, ondone }: Props = $props();
+  let { battle, players, me, ondone, court = false }: Props = $props();
+  const shoreName = $derived(court ? 'The Sunken Court' : DROWNED.name);
 
   const THROW_TIME = 1300;
   /** The deciding throw plays out slowly, so its dice can be watched as they land. */
@@ -61,11 +64,11 @@
   }
   /** What the Deep is called in this fight: the horrors in it, or the Drowned on their beach. */
   const deepName = $derived.by(() => {
-    if (battle.kind === 'land') return DROWNED.name;
+    if (battle.kind === 'land') return shoreName;
     const kinds = [...new Set(battle.combatants.filter((u) => u.owner === DEEP).map((u) => u.horror ?? 'cultist'))];
     if (kinds.length === 1) {
       const n = battle.combatants.filter((u) => u.owner === DEEP).length;
-      return n === 1 || kinds[0] === 'sleeper' ? HORRORS[kinds[0]!].name : HORRORS[kinds[0]!].plural;
+      return n === 1 || kinds[0] === 'sleeper' || kinds[0] === 'galleon' ? HORRORS[kinds[0]!].name : HORRORS[kinds[0]!].plural;
     }
     return 'The Deep';
   });
@@ -89,6 +92,7 @@
     const bounty = slain.reduce((n, u) => n + (u.horror ? HORRORS[u.horror].bounty : 0), 0);
     const paid = bounty > 0 ? ` You earn ${bounty} ${bounty === 1 ? 'coin' : 'coins'} of bounty.` : '';
     if (slain.some((u) => u.horror === 'sleeper')) return 'Ommoth goes down into the dark, and the sun goes up out of it!';
+    if (slain.some((u) => u.horror === 'galleon')) return `The Widow’s Wake goes down! Every time she sinks she comes back weaker.${paid}`;
     if (mine && left(me) > 0) {
       if (ashore) return 'You win! The Drowned go back into the sea, and the island is yours.';
       return `You win! The ${deepName.replace(/^The /, '').toLowerCase()} ${slain.length > 1 ? 'are' : 'is'} sent to the bottom.${paid}`;

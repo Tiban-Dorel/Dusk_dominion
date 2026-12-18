@@ -25,6 +25,8 @@ export interface Unit {
   readonly dice?: number;
   /** How much lower than usual its own dice need to roll, on top of its side's edge. */
   readonly sharpen?: number;
+  /** A captain fighting ashore: drawn with a gold die. */
+  readonly captain?: boolean;
 }
 
 export interface Roll {

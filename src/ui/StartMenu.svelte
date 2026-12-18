@@ -1,15 +1,21 @@
 <script lang="ts">
   import { CARDS, FACTION_CARD } from '../engine/cards';
   import { FACTION_IDS, FACTIONS, type FactionId } from '../engine/factions';
-  import { DOOM_MAX, SLEEPER_STORY } from '../engine/deep';
+  import { DOOM_MAX, OLD_ONE_IDS, OLD_ONES, type OldOneId } from '../engine/deep';
   import { WIN_POINTS } from '../engine/game';
   import { FACTION_ART } from '../render/factions';
+  import { PLATE_VIEWBOX, drawPlate, type PlateKind } from '../render/plates';
 
   interface Props {
-    onstart: (faction: FactionId) => void;
+    onstart: (faction: FactionId, foe: OldOneId) => void;
   }
   let { onstart }: Props = $props();
 
+  /** Each Old One is shown by the plate of its greatest horror. */
+  const FACE: Record<OldOneId, PlateKind> = { ommoth: 'sleeper', armada: 'galleon', atlantis: 'tidecaller' };
+
+  let foe = $state<OldOneId>('ommoth');
+  const old = $derived(OLD_ONES[foe]);
   let chosen = $state<FactionId>('lantern');
   const faction = $derived(FACTIONS[chosen]);
   const starter = $derived(CARDS[FACTION_CARD[chosen]]);
@@ -17,11 +23,21 @@
 
 <main>
   <h1>Dusk Dominion</h1>
-  <p class="lead">{SLEEPER_STORY.text}</p>
+
+  <div class="choices foes" role="radiogroup" aria-label="Choose the Old One">
+    {#each OLD_ONE_IDS as id (id)}
+      <button class="choice" class:on={foe === id} role="radio" aria-checked={foe === id} onclick={() => (foe = id)}>
+        <svg class="plate" viewBox={PLATE_VIEWBOX} aria-hidden="true">{@html drawPlate(FACE[id], 0)}</svg>
+        <span>{OLD_ONES[id].name}</span>
+        <small>{OLD_ONES[id].threat}</small>
+      </button>
+    {/each}
+  </div>
+
+  <p class="lead" aria-live="polite">{old.story}</p>
   <p class="lead">
-    Seal <span class="num">{WIN_POINTS}</span> wards before doom reaches <span class="num">{DOOM_MAX}</span>. Hunt the
-    Choir's ships, burn their shrines, and keep them from singing at the temples. If Ommoth wakes, you have one year to
-    sink it. Choose who answers the call.
+    Seal <span class="num">{WIN_POINTS}</span> wards before doom reaches <span class="num">{DOOM_MAX}</span>. {old.howTo}
+    Choose who answers the call.
   </p>
 
   <div class="choices" role="radiogroup" aria-label="Choose your faction">
@@ -32,7 +48,7 @@
         role="radio"
         aria-checked={chosen === id}
         onclick={() => (chosen = id)}
-        ondblclick={() => onstart(id)}
+        ondblclick={() => onstart(id, foe)}
       >
         <svg viewBox="0 0 64 64" aria-hidden="true">{@html FACTION_ART[id].emblem}</svg>
         <span>{FACTIONS[id].name}</span>
@@ -48,7 +64,7 @@
     <p><b>{starter.name}.</b> {starter.text}</p>
   </section>
 
-  <button class="start" onclick={() => onstart(chosen)}>Set sail</button>
+  <button class="start" onclick={() => onstart(chosen, foe)}>Set sail</button>
 </main>
 
 <style>
@@ -107,6 +123,22 @@
   .choice svg {
     width: 64px;
     height: 64px;
+  }
+  .foes {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  @media (max-width: 520px) {
+    .foes {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  .choice svg.plate {
+    width: 64px;
+    height: 105px;
+  }
+  .choice small {
+    font-size: 0.8rem;
+    opacity: 0.75;
   }
   .choice span {
     font-size: 0.95rem;

@@ -17,6 +17,8 @@ export const ANCHORAGE: Record<Terrain, Point> = {
   temple: { x: 0, y: 52 },
   ruins: { x: 0, y: 52 },
   wreck: { x: 0, y: 52 },
+  sunken: { x: 0, y: 52 },
+  atlantis: { x: 0, y: 52 },
 };
 
 /** The models are drawn about 190 wide; two side by side on one tile overlap a little. */

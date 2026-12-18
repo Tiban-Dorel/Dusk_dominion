@@ -1,4 +1,5 @@
 import type { Edge } from './battle';
+import type { OldOneId } from './deep';
 import type { FactionId } from './factions';
 import type { Rng } from './rng';
 
@@ -25,6 +26,8 @@ export type CardKind =
   | 'harpoon' | 'elder' | 'bargain' | 'hymnal' | 'tear' | 'crew'
   // Rare: only a few are shuffled into each market
   | 'astrolabe' | 'atlas' | 'annals' | 'codex' | 'schematics' | 'pearl' | 'sunstone' | 'trident'
+  // Only sold against one Great Old One
+  | 'breakwater'
   // Only from an event, or as the price of cursed treasure
   | 'cursed';
 
@@ -45,7 +48,7 @@ export interface TurnEffect {
   readonly lore?: number;
   /** A bounty: coins for each horror on or next to a tile where the player has a ship, counting at most two. */
   readonly bounty?: number;
-  /** Coins for each Choir ship on or next to a tile where the player has a ship. */
+  /** Coins for each of the Old One's servants (Choir ship, ghost ship or Tidecaller) on or next to a tile where the player has a ship. */
   readonly raid?: number;
   /** The discard pile is shuffled into the draw pile before drawing. */
   readonly tide?: boolean;
@@ -76,6 +79,8 @@ export interface TurnEffect {
   readonly doom?: number;
   /** Cursed Doubloons put into the discard pile: the price of cursed treasure. */
   readonly curse?: number;
+  /** Walls off an island the player holds: it stops foundering, and Tidecallers can never call the tide there. */
+  readonly wall?: boolean;
 }
 
 export interface CardInfo {
@@ -92,6 +97,8 @@ export interface CardInfo {
   readonly affinity?: FactionId;
   /** Only a few rare cards are shuffled into each market, one copy each. */
   readonly rare?: boolean;
+  /** Only sold in games against this Great Old One. */
+  readonly foe?: OldOneId;
   readonly effect?: TurnEffect;
   readonly edge?: Partial<Edge>;
 }
@@ -148,8 +155,8 @@ export const CARDS: Record<CardKind, CardInfo> = {
   blackmail: card({ kind: 'blackmail', name: 'The Black Spot', tag: '3 coins a horror', when: 'turn', cost: 4, affinity: 'tithe',
     text: 'Mark a monster, and the islands pay for its head. Gain three coins for each horror on or next to your ships (two at most).',
     effect: { bounty: 3 } }),
-  grapnel: card({ kind: 'grapnel', name: 'Rob the Choir', tag: '3 coins a Choir ship', when: 'turn', cost: 3, affinity: 'tithe',
-    text: 'Hooks over the rail, and a quick look in the hold: the Choir’s holds are full of offerings. Gain three coins for each Choir ship on or next to a tile where you have a ship.',
+  grapnel: card({ kind: 'grapnel', name: 'Rob the Faithful', tag: '3 coins a servant', when: 'turn', cost: 3, affinity: 'tithe',
+    text: 'Hooks over the rail, and a quick look in the hold: the Deep’s servants carry offerings. Gain three coins for each Choir ship, ghost ship or Tidecaller on or next to a tile where you have a ship.',
     effect: { raid: 3 } }),
 
   // Cards and actions: ghost crews and stolen charts.
@@ -241,6 +248,10 @@ export const CARDS: Record<CardKind, CardInfo> = {
     text: 'The sea obeys whoever holds it, and the things in the sea remember. Play on a tile with horrors or the Drowned, on or next to one of your ships: they take four hits, the weakest first. Each horror sunk pays its bounty.',
     effect: { smite: 4 } }),
 
+  breakwater: card({ kind: 'breakwater', name: 'Breakwater', tag: 'Save an island', when: 'turn', cost: 3, foe: 'atlantis',
+    text: 'Stone, timber and every pair of hands on the island, working through the spring tide. Play on an island you hold: it stops foundering, and the Tidecallers can never call the tide there.',
+    effect: { wall: true } }),
+
   cursed: card({ kind: 'cursed', name: 'Cursed Doubloon', tag: 'Does nothing', when: 'dead', cost: 0,
     text: 'Cold as the grave. Nobody will take it, and it cannot be played. It only takes up room in your hand, unless you burn it.' }),
 };
@@ -266,13 +277,16 @@ export const starterKinds = (faction: FactionId): CardKind[] => [
 const MARKET_COPIES = 1;
 /** Rare cards shuffled into each market, one of each kind drawn. */
 export const RARE_COUNT = 5;
-/** The cards sold in every market, one copy each. */
-export const MARKET_KINDS = (Object.keys(CARDS) as CardKind[]).filter((k) => CARDS[k].cost > 0 && !CARDS[k].rare);
+/** The cards sold in every market, one copy each; and those sold only against one Old One. */
+export const MARKET_KINDS = (Object.keys(CARDS) as CardKind[]).filter((k) => CARDS[k].cost > 0 && !CARDS[k].rare && !CARDS[k].foe);
+const FOE_KINDS = (Object.keys(CARDS) as CardKind[]).filter((k) => CARDS[k].foe);
 export const RARE_KINDS = (Object.keys(CARDS) as CardKind[]).filter((k) => CARDS[k].rare);
 
 /** The market's cards, shuffled, with ids from `firstId`: every common one, and a few rare ones. */
-export function marketDeck(rng: Rng, firstId: number): Card[] {
+export function marketDeck(rng: Rng, firstId: number, foe: OldOneId = 'ommoth'): Card[] {
   const rares = rng.shuffle(RARE_KINDS).slice(0, RARE_COUNT);
-  const kinds = [...MARKET_KINDS.flatMap((kind) => Array<CardKind>(MARKET_COPIES).fill(kind)), ...rares];
+  // Breakwaters come in pairs: one is never enough against the tide.
+  const special = FOE_KINDS.filter((k) => CARDS[k].foe === foe).flatMap((k) => [k, k]);
+  const kinds = [...MARKET_KINDS.flatMap((kind) => Array<CardKind>(MARKET_COPIES).fill(kind)), ...rares, ...special];
   return rng.shuffle(kinds).map((kind, i) => ({ id: firstId + i, kind }));
 }

@@ -50,6 +50,9 @@ export const PLATES: Record<PlateKind, { numeral: string; caption: string; quote
   shrine: { numeral: 'III', caption: 'LAPIS CANENS', quote: 'The mason swore the stone had four sides. I walked round it and counted five.', source: 'a letter, unsent' },
   drowned: { numeral: 'IV', caption: 'SVBMERSI', quote: 'Among them I knew my brother, three winters drowned. He did not look up.', source: 'log of the Lantern' },
   sleeper: { numeral: 'V', caption: 'SOL SVBMERSVS', quote: 'The sun is not gone. It is only very deep.', source: 'scratched on a mast' },
+  ghost: { numeral: 'VI', caption: 'NAVIS VMBRARVM', quote: 'You could read the stars through her mainsail, and the man at her wheel was my father.', source: 'log of the Tern' },
+  galleon: { numeral: 'VII', caption: 'VIDVA PROFVNDI', quote: 'She keeps a muster roll. I saw my own name on it, written in a hand I knew.', source: 'a deserter’s confession' },
+  tidecaller: { numeral: 'VIII', caption: 'VOCATOR MARIS', quote: 'They sang to the beach as you would sing to a child, and the beach lay down.', source: 'log of the Halcyon' },
 };
 
 // --- Lighting.
@@ -342,8 +345,99 @@ function sleeper(rng: Rng): Art {
   return { shapes, lines: [], over };
 }
 
-const BUILD: Record<PlateKind, (rng: Rng, doom: number) => Art> = { cultist: choir, kraken, shrine, drowned: drownedPlate, sleeper };
-const SEED: Record<PlateKind, number> = { cultist: 11, kraken: 41, shrine: 51, drowned: 61, sleeper: 71 };
+
+/** VI. A ghost ship under a full moon: the moon shows through her hull, and her crew are only outlines. */
+function ghostPlate(rng: Rng): Art {
+  const sea = 18;
+  const moon = at(-20, -78);
+  const shapes: Shape[] = [
+    shape(WIDE(-150, sea), NIGHT, 17, { shade: (p) => Math.min(1, Math.hypot(p.x - moon.x, p.y - moon.y) / 130) }),
+    shape(oval(moon.x, moon.y, 30, 30, undefined, 0, 30), BONE, 9, { shade: backlit(moon, 30, 0.1) }),
+    shape(WIDE(sea, 130), DEPTHS.slice(2), 17, { shade: towards(sea, 130) }),
+  ];
+  const lines: Point[][] = [];
+  for (let y = sea + 10; y < 92; y += 12 + rng.range(-2, 2)) lines.push(wave(-60, 60, y, 1.2, 6 + rng.range(0, 3)));
+  // The hull, glass you can see through, so the moon's light falls on the water beneath it.
+  shapes.push(shape([at(-52, -8), at(48, -14), at(60, -20), at(44, 6), at(30, sea), at(-38, sea), at(-50, 4)], PALE, 9, { shade: (p) => 0.35 + (p.y + 14) / 60 }));
+  for (const x of [-30, -10, 10, 30]) shapes.push(shape(rect(x - 2.4, -2, 4.8, 4), VOID, 0));
+  // Two masts, and sails in rags.
+  for (const [x, top] of [[-16, -110], [22, -96]] as const) {
+    shapes.push(shape(rect(x - 1.6, top, 3.2, -8 - top), SHROUD, 0, flat(0.5)));
+    for (let k = 0; k < 2; k++) {
+      const y0 = top + 10 + k * 34;
+      shapes.push(shape([at(x - 22, y0), at(x + 22, y0), at(x + 20, y0 + 26), at(x + 8, y0 + 22), at(x - 4, y0 + 28), at(x - 20, y0 + 24)], PALE, 0, flat(0.4 + k * 0.2)));
+    }
+  }
+  // The crew at the rail: outlines and nothing else.
+  let over = glow(moon.x, moon.y, 46, 0.35);
+  for (const x of [-34, -20, 6, 30]) over += `<path d="M${x} -12v-10a3 3 0 0 1 6 0v10" fill="none" stroke="${GLOW}" stroke-width=".9" opacity=".8"/><circle cx="${x + 3}" cy="-27" r="3" fill="none" stroke="${GLOW}" stroke-width=".9" opacity=".8"/>`;
+  return { shapes, lines, over };
+}
+
+/** VII. The Widow's Wake, bow on, towering over the viewer: a wall of tarred planks, gunports lit green, a figurehead in mourning. */
+function galleonPlate(rng: Rng, doom: number): Art {
+  const sea = 56;
+  const shapes: Shape[] = [shape(WIDE(-150, sea), DUSK, 17, { shade: (p) => (sea - p.y) / 160 }), shape(WIDE(sea, 130), DEPTHS.slice(1), 17, { shade: towards(sea, 130) })];
+  const lines: Point[][] = [];
+  for (let y = sea + 9; y < 92; y += 11 + rng.range(-2, 2)) lines.push(wave(-60, 60, y, 1.4, 6 + rng.range(0, 3)));
+  // The hull, flaring out above the waterline.
+  shapes.push(shape([at(-14, sea), at(14, sea), at(46, -10), at(52, -40), at(-52, -40), at(-46, -10)], TAR, 13, { shade: backlit(at(0, 10), 70, 0.5) }));
+  shapes.push(shape([at(-58, -40), at(58, -40), at(54, -62), at(-54, -62)], TAR, 8, flat(0.7)));
+  // Three tiers of gunports, more lit the higher doom has climbed.
+  let over = '';
+  const lit = 2 + Math.floor(doom / 4);
+  let n = 0;
+  for (const [y, w] of [[-52, 44], [-26, 38], [0, 28]] as const) {
+    for (let k = -2; k <= 2; k++) {
+      const x = (k * w) / 2.2;
+      const on = n++ < lit;
+      shapes.push(shape(rect(x - 3.2, y - 3, 6.4, 6), on ? [GLOW, '#7be0a0'] : VOID, 0, flat(0.2)));
+      if (on) over += glow(x, y, 7, 0.4);
+    }
+  }
+  // The figurehead: a widow, veiled, her hands folded.
+  shapes.push(shape([at(-6, 30), at(6, 30), at(9, 6), at(0, -2), at(-9, 6)], BONE, 0, { shade: backlit(at(0, 14), 16, 0.2) }));
+  shapes.push(shape([at(-10, 8), at(0, -6), at(10, 8), at(6, 20), at(-6, 20)], SHROUD, 0, flat(0.6)));
+  // Masts and black sails against the dusk.
+  for (const x of [-30, 0, 30]) {
+    shapes.push(shape(rect(x - 1.8, -132, 3.6, 70), TAR, 0, flat(0.6)));
+    shapes.push(shape([at(x - 20, -120), at(x + 20, -120), at(x + 22, -96), at(x - 22, -96)], SHROUD, 0, flat(0.35)));
+    shapes.push(shape([at(x - 24, -92), at(x + 24, -92), at(x + 26, -68), at(x - 26, -68)], SHROUD, 0, flat(0.5)));
+  }
+  over += glow(0, -134, 12, 0.6);
+  return { shapes, lines, over };
+}
+
+/** VIII. A Tidecaller's white boat off a little island, the priests singing, the sea already over the doorsteps. */
+function tidecallerPlate(rng: Rng): Art {
+  const sea = 20;
+  const shapes: Shape[] = [shape(WIDE(-150, sea), DUSK, 17, { shade: (p) => (sea - p.y) / 140 }), shape(WIDE(sea, 130), DEPTHS, 17, { shade: fromBelow(0, 140, 220) })];
+  const lines: Point[][] = [];
+  // The island going under: a roof and a chimney, the water to the eaves.
+  shapes.push(shape([at(10, sea), at(30, sea - 22), at(50, sea)], ['#c06a5a', '#8a4a4a', '#4f2f3a'], 0, flat(0.35)));
+  shapes.push(shape(rect(38, sea - 30, 5, 14), STONE, 0, flat(0.5)));
+  shapes.push(shape([at(-60, sea), at(-46, sea - 10), at(-30, sea)], ROCK, 0, flat(0.5)));
+  // The house beneath the surface, lit from below.
+  shapes.push(shape(rect(12, sea + 2, 36, 30), PALE, 7, { shade: (p) => 0.2 + (p.y - sea) / 60 }));
+  for (const x of [18, 34]) shapes.push(shape(rect(x, sea + 10, 7, 8), VOID, 0));
+  for (let y = sea + 10; y < 92; y += 12 + rng.range(-2, 2)) lines.push(wave(-60, 8, y, 1, 5 + rng.range(0, 3)));
+  // The boat: a white hull with a shell for a prow.
+  shapes.push(shape([at(-48, sea - 6), at(-2, sea - 6), at(6, sea - 20), at(10, sea - 14), at(2, sea + 4), at(-44, sea + 4)], BONE, 8, flat(0.15)));
+  shapes.push(shape(oval(6, sea - 20, 6, 8, undefined, 0, 14), PALE, 0, flat(0.1)));
+  // Three priests, robed in white, singing.
+  let over = '';
+  for (const x of [-38, -26, -14]) {
+    shapes.push(shape([at(x - 4, sea - 6), at(x - 3, sea - 24), at(x, sea - 30), at(x + 3, sea - 24), at(x + 4, sea - 6)], PALE, 0, flat(0.3)));
+    over += `<path d="M${x} ${sea - 34}q6 -8 12 -4t12 -6" fill="none" stroke="${GLOW}" stroke-width=".9" opacity=".7" class="pulse"/>`;
+  }
+  over += glow(-26, sea - 30, 26, 0.35);
+  return { shapes, lines, over };
+}
+
+const BUILD: Record<PlateKind, (rng: Rng, doom: number) => Art> = {
+  cultist: choir, kraken, shrine, drowned: drownedPlate, sleeper, ghost: ghostPlate, galleon: galleonPlate, tidecaller: tidecallerPlate,
+};
+const SEED: Record<PlateKind, number> = { cultist: 11, kraken: 41, shrine: 51, drowned: 61, sleeper: 71, ghost: 81, galleon: 91, tidecaller: 101 };
 
 // --- The window.
 

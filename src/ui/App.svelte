@@ -7,12 +7,14 @@
   import {
     applyAction, buildCost, buildProblem, buildSites, cardPicks, cardProblem, cardRoutes, cardTargets, carriable,
     funds, garrisonAt, holderOf, islandWorth, newGame, payment, paymentProblem, portsOf, readyIslands,
-    recallable, refitSites, roomAt, routes, stats, studyProblem, toAct, troopRoom, DEEP, WIN_POINTS, type Currency,
+    recallable, refitSites, roomAt, routes, stats, captainsLeft, studyProblem, toAct, troopRoom, DEEP, WIN_POINTS, type Currency,
     type Action, type Card, type Game, type Player, type PlayerId, type Ship, type YearEnd,
   } from '../engine/game';
   import { hexKey, type Hex } from '../engine/hex';
   import { ISLANDS, TERRAIN_NAMES, type Tile } from '../engine/map';
-  import { DOOM_MAX, DREADS, DROWNED, HORRORS, SHRINE, type Dread, type HorrorKind } from '../engine/deep';
+  import { DOOM_MAX, DROWNED, HORRORS, OLD_ONES, dreadsOf, type Dread, type HorrorKind, type OldOneId } from '../engine/deep';
+  import { CAPTAIN_COST, HULL_IDS, HULLS, fleetSize, fleetWords, type Fleet, type HullId } from '../engine/hulls';
+  import { knowsHull, reachOf, shipCost } from '../engine/stats';
   import { OBJECTIVES } from '../engine/objectives';
   import { TECH_IDS, TECHS } from '../engine/tech';
   import { drawCard } from '../render/cards';
@@ -270,7 +272,7 @@
   function tileName(tile: Tile): string {
     const port = game.ports.find((p) => sameHex(p.hex, tile.hex));
     if (!port) return TERRAIN_NAMES[tile.terrain];
-    if (port.owner === DEEP) return SHRINE.name;
+    if (port.owner === DEEP) return OLD_ONES[game.deep.foe].shrine.name;
     return port.owner === ME ? 'Your port' : `Port of ${nameOf(game.players[port.owner]!)}`;
   }
 
@@ -481,7 +483,7 @@
     if (!done || game.result) return;
     if (done.sealed.length > 0) later(300, () => burst(emblemOf(ME), 'gold', 0.8 + done.sealed.length * 0.2));
     if (done.mythos && done.mythos.doom > done.mythos.doomBefore) later(500, () => burst(emblemOf(DEEP), 'ember', 0.8));
-    const dreads = (done.mythos?.dreads ?? []).map((come) => DREADS.find((d) => d.id === come.id)!);
+    const dreads = (done.mythos?.dreads ?? []).map((come) => dreadsOf(game.deep.foe).find((d) => d.id === come.id)!);
     if (dreads.length > 0 && !done.mythos?.awoke) {
       buzz([50, 90, 50]);
       passages = dreads;
@@ -489,11 +491,21 @@
     if (done.mythos?.awoke) {
       buzz([60, 80, 60, 80, 120]);
       later(400, () => {
-        view.glide(view.focus(game.ships.find((s) => s.horror === 'sleeper')?.hex ?? game.map.tiles[0]!.hex), 900);
-        cry('Ommoth wakes', 'The Drowned Sun rises from the Maw', 'red');
+        const foe = game.deep.foe;
+        const heart =
+          game.ships.find((s) => s.horror === 'sleeper' || s.horror === 'galleon')?.hex ?? game.map.tiles.find((t) => t.terrain === 'atlantis')?.hex;
+        view.glide(view.focus(heart ?? game.map.tiles[0]!.hex), 900);
+        cry(OLD_ONES[foe].waking.title, WAKING_LINE[foe], 'red');
       });
     }
   }
+
+  /** The banner line when each Old One wakes. */
+  const WAKING_LINE: Record<OldOneId, string> = {
+    ommoth: 'The Drowned Sun rises from the Maw',
+    armada: 'The Widow’s Wake calls her dead to muster',
+    atlantis: 'The Sunken Court comes up out of the sea',
+  };
 
   /** What just happened that the player should hear about. The year's end has a report of its own. */
   function describeChanges(before: Game, action: Action): string {
@@ -503,9 +515,11 @@
     const coinsOf = (g: Game, id: PlayerId) => g.players[id]!.coins;
     switch (action.type) {
       case 'build': {
+        const captains = action.captains ?? 0;
         const what = [
-          action.ships > 0 && (action.ships === 1 ? 'a new ship' : `${action.ships} new ships`),
+          fleetSize(action.ships) > 0 && fleetWords(action.ships),
           action.troops > 0 && (action.troops === 1 ? 'a troop' : `${action.troops} troops`),
+          captains > 0 && (captains === 1 ? 'a captain' : `${captains} captains`),
         ].filter(Boolean).join(' and ');
         return mine ? `In port: ${what}.` : `${name} built ${what}.`;
       }
@@ -575,13 +589,14 @@
     if (ashore) return DROWNED.name.replace('The', 'the');
     const kinds: HorrorKind[] = [...new Set(game.ships.filter((s) => s.owner === DEEP && sameHex(s.hex, hex)).map((s) => s.horror ?? 'cultist'))];
     if (kinds.length === 0) return 'the Deep';
-    return kinds.map((k) => (k === 'sleeper' ? HORRORS[k].name : `the ${HORRORS[k].name.toLowerCase()}`)).join(' and ');
+    return kinds.map((k) => (k === 'sleeper' || k === 'galleon' ? HORRORS[k].name : `the ${HORRORS[k].name.toLowerCase()}`)).join(' and ');
   }
 
   /** What the Deep's horrors just did, in a line. */
   function deepNews(before: Game): string {
     const burned = before.ports.filter((p) => p.owner === ME).length - game.ports.filter((p) => p.owner === ME).length;
-    if (burned > 0) return burned === 1 ? 'The Choir burned one of your ports!' : `The Choir burned ${burned} of your ports!`;
+    const raiders = { ommoth: 'The Choir', armada: 'The dead', atlantis: 'The sea' }[game.deep.foe];
+    if (burned > 0) return burned === 1 ? `${raiders} took one of your ports!` : `${raiders} took ${burned} of your ports!`;
     if (game.standoff || game.battle) {
       const hex = (game.standoff ?? game.battle)!.hex;
       const kinds = [...new Set(game.ships.filter((s) => s.owner === DEEP && sameHex(s.hex, hex)).map((s) => s.horror!))];
@@ -624,7 +639,7 @@
 
   const PORT_FULL = $derived(`Your port is full. Only ${me.tokens.fleet} ships fit on one tile.`);
   const TOO_POOR = $derived(
-    `A new ship costs ${myStats.buildCost} coins, and you have ${funds(game, ME, 'coin')} to spend. Claim islands with troops to earn more.`,
+    `A ship costs at least ${Math.min(...HULL_IDS.filter((id) => knowsHull(me, id)).map((id) => shipCost(myStats, id)))} coins, and you have ${funds(game, ME, 'coin')} to spend. Claim islands with troops to earn more.`,
   );
   const NO_TOKENS = 'No action tokens left. Play a card, or pass.';
 
@@ -731,11 +746,22 @@
     building = at;
   }
 
-  function build(ships: number, troops: number, keys: readonly string[]) {
+  function build(ships: Fleet, troops: number, captains: number, keys: readonly string[]) {
     const at = building;
     building = null;
-    if (at) dispatch({ type: 'build', at, ships, troops, exhaust: hexesOf(keys) });
+    if (at) dispatch({ type: 'build', at, ships, troops, ...(captains > 0 ? { captains } : {}), exhaust: hexesOf(keys) });
   }
+
+  /** What each hull costs the player, and why it cannot be built yet. */
+  const hullOffer = $derived(
+    Object.fromEntries(
+      HULL_IDS.map((id) => {
+        const needs = HULLS[id].needs;
+        const locked = knowsHull(me, id) || !needs ? null : `Study ${TECHS[needs].name} to build ${HULLS[id].plural.toLowerCase()}.`;
+        return [id, { cost: shipCost(myStats, id), locked }];
+      }),
+    ) as Record<HullId, { cost: number; locked: string | null }>,
+  );
 
   /** Sails ships, first asking whether they take along the troops ashore where they start, if there are any. */
   function sail(kind: 'move' | 'faction' | 'card', shipIds: readonly number[], to: Hex, card?: Card) {
@@ -779,7 +805,11 @@
   function whyNot(kind: 'move' | 'faction', to: Hex): string {
     if (kind === 'move' && isMyPort(to) && roomAt(game, to) > 0 && !sites.some((h) => sameHex(h, to))) return TOO_POOR;
     if (roomAt(game, to) <= 0) return isMyPort(to) ? PORT_FULL : `Only ${me.tokens.fleet} ships fit on one tile.`;
-    if (kind === 'move') return myStats.range === 1 ? 'Too far. Ships sail one tile at a time.' : 'Too far. Ships sail up to two tiles.';
+    if (kind === 'move') {
+      const [slow, fast] = [reachOf(myStats, 'brigantine'), reachOf(myStats, 'clipper')];
+      const tiles = (n: number) => (n === 1 ? 'one tile' : `${n} tiles`);
+      return `Too far. A fleet sails as far as its slowest ship: ${tiles(slow)}, or ${tiles(fast)} for clippers alone.`;
+    }
     if (ability.kind !== 'sail') return `${ability.name} works on a glowing tile.`;
     return `${ability.name} sails exactly ${ability.range === 2 ? 'two tiles' : 'to a neighbouring island'}.`;
   }
@@ -968,8 +998,8 @@
     if (panel === which) panel = null;
   }
 
-  function begin(faction: FactionId) {
-    game = newGame(seed, faction);
+  function begin(faction: FactionId, foe: OldOneId) {
+    game = newGame(seed, faction, foe);
     started = true;
     yearShown = 0;
     view?.recenter();
@@ -1046,6 +1076,9 @@
     me={ME}
     {factionOf}
     awake={game.deep.awake}
+    foe={game.deep.foe}
+    foundering={game.deep.foundering}
+    walls={game.deep.walls}
     {insets}
     {selected}
     {targets}
@@ -1075,6 +1108,7 @@
     bind:this={counter}
     sealed={me.scored.length}
     doom={game.deep.doom}
+    foe={game.deep.foe}
     awake={game.deep.awake}
     dread={game.deep.dread}
     onclick={() => (panel = 'objectives')}
@@ -1276,6 +1310,7 @@
 <Dialog open={panel === 'objectives'} label="The wards" onclose={() => closePanel('objectives')}>
   <Objectives
     revealed={game.revealed}
+    foe={game.deep.foe}
     hidden={game.hidden.length}
     sealed={me.scored}
     broken={game.broken}
@@ -1290,7 +1325,7 @@
 
 <Dialog open={panel === 'beast'} label="The Deep" onclose={() => closePanel('beast')}>
   {#if beast}
-    <Bestiary {beast} doom={game.deep.doom} />
+    <Bestiary {beast} doom={game.deep.doom} foe={game.deep.foe} />
   {/if}
 </Dialog>
 
@@ -1355,6 +1390,7 @@
     {@const tale = report.event}
     <YearReport
       {report}
+      foe={game.deep.foe}
       final={game.result !== null}
       tileArt={tale && drawTile({ hex: tale.hex, terrain: tale.terrain }, game.map.seed)}
       ondone={closeReport}
@@ -1369,15 +1405,18 @@
       faction={me.faction}
       place={tileName(game.map.tiles.find((t) => sameHex(t.hex, at))!).toLowerCase()}
       maxShips={Math.max(0, roomAt(game, at))}
+      hulls={hullOffer}
       troopRoom={(ships) => troopRoom(game, at, ships)}
-      costOf={(ships, troops) => buildCost(me, ships, troops)}
-      shipCost={myStats.buildCost}
+      costOf={(ships, troops, captains) => buildCost(me, ships, troops, captains)}
+      captainsLeft={captainsLeft(game, ME)}
+      captainCost={CAPTAIN_COST}
       perCoin={myStats.recruit}
       purse={me.coins}
       islands={myIsles}
       suggest={(cost) => suggest(cost, 'coin')}
-      problem={(ships, troops, keys) =>
-        buildProblem(game, at, ships, troops) ?? paymentProblem(game, ME, hexesOf(keys), buildCost(me, ships, troops), 'coin')}
+      problem={(ships, troops, captains, keys) =>
+        buildProblem(game, at, ships, troops, captains) ??
+        paymentProblem(game, ME, hexesOf(keys), buildCost(me, ships, troops, captains), 'coin')}
       onbuild={build}
     />
   {/if}
@@ -1400,7 +1439,14 @@
 <Dialog open={battleOpen} label="Battle" onclose={endBattle}>
   <!-- Only once the dialog is up, so the first throw is not over before anyone sees it. -->
   {#if battle && battleOpen}
-    <BattleReport {battle} players={game.players} me={ME} ondone={endBattle} />
+    {@const fight = battle}
+    <BattleReport
+      battle={fight}
+      players={game.players}
+      me={ME}
+      court={fight.kind === 'land' && game.map.tiles.some((t) => t.terrain === 'atlantis' && sameHex(t.hex, fight.hex))}
+      ondone={endBattle}
+    />
   {/if}
 </Dialog>
 </div>

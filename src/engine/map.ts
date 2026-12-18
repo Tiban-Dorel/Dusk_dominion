@@ -1,7 +1,10 @@
 import { CENTER, hexDisc, hexDistance, hexKey, hexNeighbors, type Hex } from './hex';
 import { createRng, hashSeed } from './rng';
 
-export type Terrain = 'sea' | 'shallows' | 'kelp' | 'beach' | 'haunted' | 'jungle' | 'temple' | 'ruins' | 'wreck';
+export type Terrain =
+  | 'sea' | 'shallows' | 'kelp' | 'beach' | 'haunted' | 'jungle' | 'temple' | 'ruins' | 'wreck'
+  // Never dealt: an island Atlantis' Fate drowned, and Atlantis itself, risen at the Maw.
+  | 'sunken' | 'atlantis';
 
 export const TERRAIN_NAMES: Record<Terrain, string> = {
   sea: 'Open sea',
@@ -13,13 +16,15 @@ export const TERRAIN_NAMES: Record<Terrain, string> = {
   temple: 'Marine temple',
   ruins: 'Ruined marine temple',
   wreck: 'Shipwreck',
+  sunken: 'Drowned island',
+  atlantis: 'Atlantis, risen',
 };
 
 /** Every terrain but open sea, dealt in turn so each appears about equally often. */
 export const FEATURES: readonly Terrain[] = ['shallows', 'kelp', 'beach', 'haunted', 'jungle', 'temple', 'ruins', 'wreck'];
 
 /** Tiles with land on them: troops can go ashore there and claim them. */
-export const ISLANDS: ReadonlySet<Terrain> = new Set<Terrain>(['beach', 'haunted', 'jungle', 'temple', 'ruins']);
+export const ISLANDS: ReadonlySet<Terrain> = new Set<Terrain>(['beach', 'haunted', 'jungle', 'temple', 'ruins', 'atlantis']);
 
 /**
  * What an island can be spent for, once a year: coins toward ships and troops, or mana toward cards. Each terrain leans

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { HORRORS, type HorrorKind } from '../engine/deep';
   import type { FactionId } from '../engine/factions';
+  import { HULLS, type HullId } from '../engine/hulls';
   import { drawHorror } from '../render/deep';
   import type { Point } from '../render/layout';
   import { drawShip } from '../render/ship';
@@ -18,9 +19,16 @@
     horror?: HorrorKind | null;
     /** A horror's hits left, shown when it can take more than one. */
     hp?: number | null;
+    /** A player's ship's hull: smaller for a sloop, larger for a frigate, with a wake behind a clipper. */
+    hull?: HullId;
+    /** Captains aboard, shown as a tricorn on the bow. */
+    captains?: number;
   }
-  let { at, faction, scale, faded, troops = 0, plated = false, horror = null, hp = null }: Props = $props();
+  let { at, faction, scale, faded, troops = 0, plated = false, horror = null, hp = null, hull = 'brigantine', captains = 0 }: Props = $props();
   const wounds = $derived(horror && HORRORS[horror].hp > 1 ? (hp ?? HORRORS[horror].hp) : null);
+  /** A wounded frigate shows the hits it has left, as a horror does. */
+  const hurt = $derived(!horror && hp !== null && hp < HULLS[hull].hp ? hp : null);
+  const SIZE: Record<HullId, number> = { sloop: 0.78, brigantine: 1, frigate: 1.16, clipper: 0.96 };
 </script>
 
 <g class="ship" class:faded class:horror style:transform="translate({at.x}px, {at.y}px) scale({scale})" aria-hidden="true">
@@ -38,7 +46,24 @@
         </g>
       {/if}
     {:else}
-      {@html drawShip(faction)}
+      {#if hull === 'clipper'}
+        <path d="M-46 20h-26M-44 28h-34M-46 12h-18" stroke="#f7e6d3" stroke-width="2.4" stroke-linecap="round" opacity=".55" />
+      {/if}
+      <g transform="scale({SIZE[hull]})">{@html drawShip(faction)}</g>
+      {#if hurt !== null}
+        <g transform="translate(30 -30)">
+          <circle r="11" fill="#3a1420" stroke="#ff9a5a" stroke-width="2" />
+          <text y="5" text-anchor="middle" class="troops">{hurt}</text>
+        </g>
+      {/if}
+    {/if}
+    {#if captains > 0}
+      <!-- A tricorn for the captain aboard, or a number with it for more than one. -->
+      <g transform="translate(-32 -24)">
+        <circle r="12" fill="#1b1420" stroke="#f0b55a" stroke-width="2" />
+        <path d="M-8 2Q0-10 8 2Q3 0 0 1Q-3 0-8 2Z" fill="#f0b55a" />
+        {#if captains > 1}<text x="9" y="13" class="troops small">{captains}</text>{/if}
+      </g>
     {/if}
     {#if troops > 0}
       <g transform="translate(30 -26)">
@@ -53,6 +78,9 @@
   .troops {
     font: 700 14px 'IM Fell English', Georgia, serif;
     fill: #f7e6d3;
+  }
+  .small {
+    font-size: 11px;
   }
   .ship {
     pointer-events: none;

@@ -6,7 +6,7 @@ import { DEEP, HORRORS, type HorrorKind } from './deep';
 import { FACTION_IDS, type FactionId } from './factions';
 import {
   abilityReady, applyAction, cardPicks, cardRoutes, cardTargets, carriable, holderOf, isLegal, newGame,
-  buildSites, funds, islandWorth, payment, paymentProblem, portsOf, recallable, refitSites, routes, stats, studyProblem,
+  buildSites, canBuild, funds, islandWorth, payment, paymentProblem, portsOf, recallable, refitSites, routes, stats, studyProblem,
   toAct,
   type Action, type Game, type Player, type PlayerId, type Ship,
 } from './game';
@@ -97,7 +97,7 @@ describe('troops', () => {
 
   it('are built in port, a coin for two, as far as the ships have room', () => {
     const game = edit(withShips(start, [0, home], [0, home, { troops: 1 }]), { coins: 3 });
-    const build = (ships: number, troops: number) => ({ type: 'build', at: home, ships, troops, exhaust: [] }) as const;
+    const build = (ships: number, troops: number) => ({ type: 'build', at: home, ships: { brigantine: ships }, troops, exhaust: [] }) as const;
     expect(buildSites(edit(game, { coins: 1 }))).toEqual([home]);
     const after = applyAction(game, build(0, 3));
     expect(after.ships.map((s) => s.troops)).toEqual([2, 2]);
@@ -105,7 +105,11 @@ describe('troops', () => {
     expect(after.players[0]!.tokens.action).toBe(2);
     expect(isLegal(game, build(0, 4))).toBe(false);
     expect(isLegal(edit(game, { coins: 0 }), build(0, 1))).toBe(false);
-    expect(buildSites(withShips(edit(game, { coins: 1 }), [0, home, { troops: 2 }]))).toEqual([]);
+    // With no room aboard and a single coin, only a sloop can still be built.
+    const full = withShips(edit(game, { coins: 1 }), [0, home, { troops: 2 }]);
+    expect(buildSites(full)).toEqual([home]);
+    expect(canBuild(full, home, {}, 1)).toBe(false);
+    expect(canBuild(full, home, { sloop: 1 }, 0)).toBe(true);
     // Built with a ship, they can go aboard it too: a ship and five troops cost 2 + 3.
     const both = applyAction(edit(game, { coins: 5 }), build(1, 5));
     expect(both.ships.map((s) => s.troops)).toEqual([2, 2, 2]);
@@ -209,7 +213,7 @@ describe('islands', () => {
     // Spending both is wasteful, and refused.
     expect(paymentProblem(game, 0, coinIsles, 2, 'coin')).toMatch(/not needed/);
     expect(paymentProblem(game, 0, [islands.find((h) => !coinIsles.includes(h))!], 2, 'coin')).toMatch(/your own islands/);
-    game = applyAction(game, { type: 'build', at: home, ships: 1, troops: 0, exhaust: paid.exhaust });
+    game = applyAction(game, { type: 'build', at: home, ships: { brigantine: 1 }, troops: 0, exhaust: paid.exhaust });
     expect(game.claims.filter((c) => c.spent).map((c) => c.hex)).toEqual(paid.exhaust);
     expect(game.players[0]!.coins).toBe(1);
     // Spent islands cannot pay again this year, and are ready once the next one starts.
@@ -265,8 +269,8 @@ describe('technology', () => {
 
   it('changes what a player can do', () => {
     const p = bare().players[0]!;
-    expect(stats({ ...p, techs: ['ledgers', 'shipyards', 'guild'] })).toMatchObject({ hand: 6, buildCost: 0, islandBonus: 1 });
-    expect(stats({ ...p, techs: ['marines', 'carronades'] })).toMatchObject({ hold: 4, recruit: 3, seaSharpen: 2 });
+    expect(stats({ ...p, techs: ['ledgers', 'shipyards', 'guild'] })).toMatchObject({ hand: 6, discount: 2, islandBonus: 1 });
+    expect(stats({ ...p, techs: ['marines', 'carronades'] })).toMatchObject({ holdBonus: 2, recruit: 3, seaSharpen: 2 });
     const fast = withShips(edit(bare(), { techs: ['winds', 'charts', 'compass'] }), [0, CENTER]);
     expect(Math.max(...routes(fast, 'move').map((r) => hexDistance(r.to, CENTER)))).toBe(2);
     const [island] = shore(bare());

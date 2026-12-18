@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { DOOM_MAX, DREADS } from '../engine/deep';
+  import { DOOM_MAX, OLD_ONES, dreadsOf, type OldOneId } from '../engine/deep';
   import { DEEP, WIN_POINTS } from '../engine/game';
   import { doomEye, WARD_ICON } from '../render/deep';
 
@@ -12,8 +12,10 @@
     /** Marks of the doom track whose despair has come: the track darkens with each. */
     dread: number;
     onclick: () => void;
+    foe?: OldOneId;
   }
-  let { sealed, doom, awake, dread, onclick }: Props = $props();
+  let { sealed, doom, awake, dread, onclick, foe = 'ommoth' }: Props = $props();
+  const DREADS = $derived(dreadsOf(foe));
 
   let ward = $state<SVGSVGElement>();
   let eye = $state<SVGSVGElement>();
@@ -23,7 +25,7 @@
   const share = $derived(Math.min(1, doom / DOOM_MAX));
   const label = $derived(
     awake
-      ? `Wards sealed ${sealed} of ${WIN_POINTS}. The Sleeper is awake. Show the wards.`
+      ? `Wards sealed ${sealed} of ${WIN_POINTS}. ${OLD_ONES[foe].name.split(',')[0]} is awake. Show the wards.`
       : `Wards sealed ${sealed} of ${WIN_POINTS}. Doom ${doom} of ${DOOM_MAX}.${dread > 0 ? ` ${DREADS[dread - 1]!.title}.` : ''} Show the wards.`,
   );
 </script>

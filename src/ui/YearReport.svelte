@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { DOOM_MAX, DREADS, OMENS } from '../engine/deep';
+  import { DOOM_MAX, HORRORS, OLD_ONES, OMENS, dreadsOf, type OldOneId } from '../engine/deep';
   import type { YearEnd } from '../engine/game';
   import { OBJECTIVES } from '../engine/objectives';
   import { BROKEN_WARD_ICON, doomEye, WARD_ICON } from '../render/deep';
@@ -11,8 +11,11 @@
     /** The stained-glass picture of the tile where the year's tale took place. */
     tileArt: string | null;
     ondone: () => void;
+    foe?: OldOneId;
   }
-  let { report, final, tileArt, ondone }: Props = $props();
+  let { report, final, tileArt, ondone, foe = 'ommoth' }: Props = $props();
+  const old = $derived(OLD_ONES[foe]);
+  const servant = $derived(HORRORS[old.servant]);
 
   const mythos = $derived(report.mythos);
 </script>
@@ -46,7 +49,7 @@
     <div class="head">
       <svg viewBox="0 0 48 48" aria-hidden="true">{@html doomEye(mythos.doom / DOOM_MAX)}</svg>
       <div>
-        <p class="kind">The Sleeper stirs</p>
+        <p class="kind">{old.name.split(',')[0]} stirs</p>
         <h3>Doom <span class="num">{mythos.doomBefore}</span> → <span class="num">{mythos.doom}</span> <small>of {DOOM_MAX}</small></h3>
       </div>
     </div>
@@ -58,14 +61,20 @@
     <p class="omen-title">{omen.title}</p>
     <p class="omen">{omen.text}</p>
     <p class="outcome">{mythos.outcome}</p>
+    {#each mythos.floods ?? [] as flood (flood)}
+      <p class="outcome">{flood}</p>
+    {/each}
     {#if mythos.launched > 0}
-      <p class="outcome">{mythos.launched === 1 ? 'A Choir ship puts out' : `${mythos.launched} Choir ships put out`} from the shrines.</p>
+      <p class="outcome">
+        {mythos.launched === 1 ? `A ${servant.name.toLowerCase()} puts out` : `${mythos.launched} ${servant.plural.toLowerCase()} put out`}
+        from the {old.shrine.plural.toLowerCase()}.
+      </p>
     {/if}
     {#each mythos.tolls as toll (toll)}
       <p class="outcome">{toll}</p>
     {/each}
     {#each mythos.dreads as come (come.id)}
-      {@const dread = DREADS.find((d) => d.id === come.id)!}
+      {@const dread = dreadsOf(foe).find((d) => d.id === come.id)!}
       <div class="dread">
         <p class="kind">Doom reaches <span class="num">{dread.at}</span>: despair</p>
         <p class="omen-title">{dread.title}</p>
@@ -75,10 +84,7 @@
       </div>
     {/each}
     {#if mythos.awoke}
-      <p class="wake">
-        The Maw opens. Ommoth, the Drowned Sun, rises. You have one year: sink it before the year is out, or the last
-        light goes out.
-      </p>
+      <p class="wake"><b>{old.waking.title}.</b> {old.waking.text}</p>
     {/if}
   </section>
 {/if}

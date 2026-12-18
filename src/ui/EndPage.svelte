@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { OLD_ONES, type OldOneId } from '../engine/deep';
   import { victoryPoints, type Game, type PlayerId } from '../engine/game';
   import { roseWindow } from '../render/rose';
   import { onMount } from 'svelte';
@@ -15,14 +16,33 @@
   const won = $derived(game.result?.winner === me);
   const points = $derived(victoryPoints(player));
   const by = $derived(game.result?.by ?? 'sinking');
+  const old = $derived(OLD_ONES[game.deep.foe]);
+  /** The endings the Old Ones do not tell of themselves: bound by wards, or left with nobody to fight them. */
+  const BOUND: Record<OldOneId, { title: string; text: string; lost: string }> = {
+    ommoth: {
+      title: 'The Sleeper is bound',
+      text: 'The fifth ward is sealed, and Ommoth sinks back into the dark under the Maw. It will sleep for another age, and the Gloaming Choir will have to wait.',
+      lost: 'Your last port is ash and your last ship is lost. There is nobody left to stand against the Choir, and the Sleeper wakes in its own time.',
+    },
+    armada: {
+      title: 'The roll is closed',
+      text: 'The fifth ward is sealed, and the Widow’s Wake loses the wind. Her crew lay down their oars, one by one, and the dead go back to sleeping where the sea put them.',
+      lost: 'Your last port is ash and your last ship is lost. Your sailors’ names go on the Widow’s muster roll, and she sails on, fuller than before.',
+    },
+    atlantis: {
+      title: 'The Court sleeps',
+      text: 'The fifth ward is sealed, and the tide that rose for a hundred years turns. The Sunken Court goes still under the Maw, and the islands that are left stay above the water.',
+      lost: 'Your last port is under the sea and your last ship is lost. Nobody is left to stand against the tide, and the islands go down one by one.',
+    },
+  };
   const title = $derived(
-    by === 'wards' ? 'The Sleeper is bound' : by === 'banished' ? 'Dawn' : by === 'awakened' ? 'The last dusk' : 'Lost at sea',
+    by === 'wards' ? BOUND[game.deep.foe].title : by === 'banished' ? old.endings.banished.title : by === 'awakened' ? old.endings.awakened.title : 'Lost at sea',
   );
   const story = $derived.by(() => {
-    if (by === 'wards') return `The fifth ward is sealed, and Ommoth sinks back into the dark under the Maw. It will sleep for another age, and the Gloaming Choir will have to wait.`;
-    if (by === 'banished') return `Ommoth, the Drowned Sun, goes down for the last time, and the sun it swallowed comes back up out of the sea. For the first time in living memory, it is morning.`;
-    if (by === 'awakened') return `The year runs out with Ommoth still on the Maw. It opens its eye, the sun inside it goes out, and the dusk becomes night for good.`;
-    return `Your last port is ash and your last ship is lost. There is nobody left to stand against the Choir, and the Sleeper wakes in its own time.`;
+    if (by === 'wards') return BOUND[game.deep.foe].text;
+    if (by === 'banished') return old.endings.banished.text;
+    if (by === 'awakened') return old.endings.awakened.text;
+    return BOUND[game.deep.foe].lost;
   });
 
   const focus = (button: HTMLButtonElement) => button.focus();
