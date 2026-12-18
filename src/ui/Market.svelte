@@ -4,35 +4,60 @@
   import { CARDS, type Card } from '../engine/cards';
   import { FACTIONS } from '../engine/factions';
   import { drawCard } from '../render/cards';
-  import { COIN_ICON } from '../render/icons';
+  import { COIN_ICON, MANA_ICON } from '../render/icons';
+  import PayPicker, { type Isle } from './PayPicker.svelte';
 
   interface Props {
     cards: readonly Card[];
     coins: number;
+    /** The player's islands not yet spent this year. */
+    islands: readonly Isle[];
+    /** The best islands to spend for a cost, or null if it cannot be paid. */
+    suggest: (cost: number) => string[] | null;
+    /** Why a cost cannot be paid with these islands and the purse, or null. */
+    problem: (cost: number, keys: readonly string[]) => string | null;
     /** News to tell in the market, if any. */
     news: string;
-    onbuy: (cardId: number) => void;
+    onbuy: (cardId: number, keys: readonly string[]) => void;
     ondone: () => void;
   }
-  let { cards, coins, news, onbuy, ondone }: Props = $props();
+  let { cards, coins, islands, suggest, problem, news, onbuy, ondone }: Props = $props();
 
   let chosenId = $state<number | null>(null);
   /** The chosen card, or the first one if it was sold. */
   const chosen = $derived(cards.find((c) => c.id === chosenId) ?? cards[0] ?? null);
   const info = $derived(chosen && CARDS[chosen.kind]);
+  /** Mana and coins together: what the player could spend on cards this year. */
+  const mana = $derived(islands.reduce((n, i) => n + i.mana, 0));
+  const affords = (cost: number) => suggest(cost) !== null;
+
+  /** The islands to spend on the chosen card: the best way to pay, until the player picks otherwise. */
+  let picked = $state<{ cardId: number; keys: string[] } | null>(null);
+  const keys = $derived.by(() => {
+    if (!chosen || !info) return [];
+    return picked?.cardId === chosen.id ? picked.keys : (suggest(info.cost) ?? islands.filter((i) => i.mana > 0).map((i) => i.key));
+  });
+  const why = $derived(info ? problem(info.cost, keys) : null);
+
+  function toggle(key: string) {
+    if (!chosen) return;
+    picked = { cardId: chosen.id, keys: keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key] };
+  }
 </script>
 
 <h2>The market</h2>
 <p>
-  The sea’s black market: cursed gold, ghost crews and drowned books. Cards you buy go to your discard pile, and reach
-  your hand once your deck runs out and is shuffled. A <b>pact</b> raises doom when played; <b>cursed</b> treasure leaves
+  The sea’s black market: cursed gold, ghost crews and drowned books. Pay with the mana of your islands, and coins for
+  the rest. Cards you buy go to your discard pile, and reach your hand once your deck runs out and is shuffled. A <b>pact</b> raises doom when played; <b>cursed</b> treasure leaves
   a Cursed Doubloon in your deck. Each year the oldest card nobody bought sinks out of the market.
 </p>
 {#if news}<p class="news">{news}</p>{/if}
 
 <div class="purse">
+  <svg viewBox="0 0 48 48" aria-hidden="true">{@html MANA_ICON}</svg>
+  <span>{#key mana}<span class="num spent">{mana}</span>{/key} mana in your islands</span>
   <svg viewBox="0 0 48 48" aria-hidden="true">{@html COIN_ICON}</svg>
-  <span>You have {#key coins}<span class="num spent">{coins}</span>{/key} {coins === 1 ? 'coin' : 'coins'}</span>
+  <span>{#key coins}<span class="num spent">{coins}</span>{/key} {coins === 1 ? 'coin' : 'coins'}</span>
 </div>
 
 <ul class="row" aria-label="Cards for sale">
@@ -42,9 +67,9 @@
       <button
         class="card"
         class:chosen={card === chosen}
-        class:dear={cost > coins}
+        class:dear={!affords(cost)}
         aria-pressed={card === chosen}
-        aria-label="{CARDS[card.kind].name}, {cost} coins"
+        aria-label="{CARDS[card.kind].name}, costs {cost}"
         onclick={() => (chosenId = card.id)}
       >
         <svg viewBox="0 0 100 170" aria-hidden="true">{@html drawCard(card)}</svg>
@@ -64,11 +89,14 @@
         {info.affinity ? `In the way of ${FACTIONS[info.affinity].name}.` : ''}
       </p>
     {/if}
-    <button class="buy" disabled={info.cost > coins} onclick={() => onbuy(chosen.id)}>
-      {#if info.cost > coins}
-        Costs <span class="num">{info.cost}</span> coins
+    {#if info.cost > 0}
+      <PayPicker currency="mana" cost={info.cost} purse={coins} {islands} chosen={keys} problem={why} ontoggle={toggle} />
+    {/if}
+    <button class="buy" disabled={why !== null} onclick={() => onbuy(chosen.id, keys)}>
+      {#if !affords(info.cost)}
+        Costs <span class="num">{info.cost}</span>: more than you can pay
       {:else}
-        Buy for <span class="num">{info.cost}</span> {info.cost === 1 ? 'coin' : 'coins'}
+        Buy for <span class="num">{info.cost}</span>
       {/if}
     </button>
   </section>
@@ -111,6 +139,9 @@
   }
   .purse svg {
     width: 28px;
+  }
+  .purse span + svg {
+    margin-left: 10px;
   }
   .row {
     display: grid;

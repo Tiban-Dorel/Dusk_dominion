@@ -13,14 +13,14 @@ export interface Stats {
   readonly buildCost: number;
   /** Troops one ship can carry. */
   readonly hold: number;
-  /** Troops one recruit action raises. */
+  /** Troops raised for each coin spent on them. */
   readonly recruit: number;
   /** How much lower than usual the player's dice need to roll at sea. */
   readonly seaSharpen: number;
   /** The same, for the player's troops ashore. */
   readonly landSharpen: number;
-  /** Coins each held island pays at the end of the year. */
-  readonly islandPay: number;
+  /** Added to both the coin and the mana an island of the player's is worth. */
+  readonly islandBonus: number;
   /** How many tiles a plain move may cover. */
   readonly range: number;
   /** Whether a garrison on or next to a port keeps it from being razed. */
@@ -44,7 +44,7 @@ export function statsOf(player: { readonly faction: FactionId; readonly techs: r
     recruit: has('marines') ? 3 : BASE_RECRUIT,
     seaSharpen: has('carronades') ? 2 : 0,
     landSharpen: has('citadels') ? 2 : 0,
-    islandPay: has('guild') ? 2 : 1,
+    islandBonus: has('guild') ? 1 : 0,
     range: has('compass') ? 2 : 1,
     citadels: has('citadels'),
   };

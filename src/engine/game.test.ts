@@ -18,7 +18,8 @@ const sail = (game: Game): Game => {
 };
 const sailTo = (game: Game, to: Hex, ...shipIds: number[]) => applyAction(game, { type: 'move', shipIds, to });
 const portOf = (game: Game) => portsOf(game, 0)[0]!;
-const build = (game: Game) => applyAction(game, { type: 'build', at: portOf(game) });
+const shipAt = (at: Hex) => ({ type: 'build', at, ships: 1, troops: 0, exhaust: [] }) as const;
+const build = (game: Game) => applyAction(game, shipAt(portOf(game)));
 type Spec = [PlayerId, Hex, Partial<Ship>?];
 /** Replaces every ship, the Deep's too: [owner, hex, extra] triples, with ids from 1. */
 const withShips = (game: Game, ...ships: Spec[]): Game => ({
@@ -192,15 +193,15 @@ describe('building', () => {
     expect(coins(game)).toBe(10 - BUILD_COST);
     game = build(game);
     expect(count(game, 0)).toBe(3);
-    expect(isLegal(game, { type: 'build', at: portOf(game) })).toBe(false);
+    expect(isLegal(game, shipAt(portOf(game)))).toBe(false);
   });
 
   it('is refused without the coins, or away from a port of your own', () => {
     const game = fresh(12);
-    expect(isLegal(game, { type: 'build', at: portOf(game) })).toBe(false);
+    expect(isLegal(game, shipAt(portOf(game)))).toBe(false);
     const rich = edit(game, { coins: BUILD_COST });
-    expect(isLegal(rich, { type: 'build', at: portOf(game) })).toBe(true);
-    expect(isLegal(rich, { type: 'build', at: CENTER })).toBe(false);
+    expect(isLegal(rich, shipAt(portOf(game)))).toBe(true);
+    expect(isLegal(rich, shipAt(CENTER))).toBe(false);
   });
 });
 
@@ -229,7 +230,8 @@ describe('cards', () => {
   it('do what they say', () => {
     const islands = islandsOf(fresh(12));
     const sea = seaOf(fresh(12)).find((h) => hexNeighbors(h).some((n) => hexKey(n) === hexKey(islands[0]!)))!;
-    const base = withShips(fresh(12), [0, islands[0]!], [0, islands[1]!], horror('cultist', sea), horror('kraken', sea));
+    const ships = withShips(fresh(12), [0, islands[0]!], [0, islands[1]!], horror('cultist', sea), horror('kraken', sea));
+    const base = { ...ships, claims: islands.slice(0, 2).map((hex) => ({ owner: 0, hex, spent: false })) };
     const deck = hand('charter', 'charter');
     const after = (kind: CardKind, where?: Hex) => play(edit(base, { hand: [{ id: 50, kind }], deck }), 50, where);
     expect(coins(after('levy'))).toBe(1 + 2 + 2);
@@ -300,7 +302,7 @@ describe('cards', () => {
     const launched = play(founded, 51, at(0, 1));
     expect(launched.ships.filter((s) => hexKey(s.hex) === '0,1')).toHaveLength(2);
     // Building works in the new port too.
-    expect(isLegal(edit(launched, { coins: 2 }), { type: 'build', at: at(0, 1) })).toBe(true);
+    expect(isLegal(edit(launched, { coins: 2 }), shipAt(at(0, 1)))).toBe(true);
   });
 
   it('refuse to be wasted, and say why', () => {
@@ -330,11 +332,8 @@ describe('years', () => {
     expect(game.players[0]!.tokens.action).toBe(3);
   });
 
-  it('pays a coin per island held and turns a new ward, due three years on', () => {
-    const start = fresh(12);
-    const [a, b] = islandsOf(start);
-    const game = endYear(withShips(start, [0, a!], [0, b!], [0, b!]));
-    expect(game.yearEnd!.income).toBe(2);
+  it('turns a new ward, due three years on', () => {
+    const game = endYear(fresh(12));
     expect(game.revealed).toHaveLength(OPENING_WARDS + 1);
     expect(game.yearEnd!.revealed).toBe(game.revealed.at(-1));
     expect(game.deadlines[game.revealed.at(-1)!]).toBe(2 + WARD_YEARS - 1);
@@ -382,7 +381,7 @@ describe('market', () => {
     expect([game.active, game.phase]).toEqual([0, 'market']);
     const purse = coins(game);
     const first = game.market[0]!;
-    game = applyAction(game, { type: 'buy', cardId: first.id });
+    game = applyAction(game, { type: 'buy', cardId: first.id, exhaust: [] });
     expect(game.players[0]!.discard.map((c) => c.id)).toContain(first.id);
     expect(coins(game)).toBe(purse - CARDS[first.kind].cost);
     expect(game.market).toHaveLength(5);
@@ -393,7 +392,7 @@ describe('market', () => {
 
   it('refuses what you cannot afford', () => {
     const game = edit(shop(0), { coins: 0 });
-    for (const card of game.market) expect(isLegal(game, { type: 'buy', cardId: card.id })).toBe(false);
+    for (const card of game.market) expect(isLegal(game, { type: 'buy', cardId: card.id, exhaust: [] })).toBe(false);
     expect(isLegal(game, { type: 'move', shipIds: [1], to: at(0, 0) })).toBe(false);
   });
 
@@ -599,7 +598,7 @@ describe('battles', () => {
 
   it('allows nothing more once the game is over', () => {
     const over = [...Array(50).keys()].map((t) => duel(t)).find((g) => g.result)!;
-    const actions: Action[] = [{ type: 'pass' }, { type: 'build', at: CENTER }, { type: 'card', cardId: 1 }, { type: 'deep' }];
+    const actions: Action[] = [{ type: 'pass' }, shipAt(CENTER), { type: 'card', cardId: 1 }, { type: 'deep' }];
     for (const action of actions) expect(isLegal(over, action)).toBe(false);
     expect(routes(over, 'move')).toEqual([]);
   });

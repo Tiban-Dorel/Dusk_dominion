@@ -5,9 +5,9 @@
   import type { Battle } from '../engine/battle';
   import { CARDS } from '../engine/cards';
   import {
-    applyAction, buildSites, cardPicks, cardProblem, cardRoutes, cardTargets, embarkSites, garrisonAt,
-    holderOf, islandsHeld, landSites, newGame, portsOf, recallable, recruitSites, refitSites, roomAt, routes, stats,
-    studyProblem, toAct, DEEP, RECRUIT_COST, WIN_POINTS,
+    applyAction, buildCost, buildProblem, buildSites, cardPicks, cardProblem, cardRoutes, cardTargets, embarkSites,
+    funds, garrisonAt, holderOf, islandWorth, landSites, newGame, payment, paymentProblem, portsOf, readyIslands,
+    recallable, refitSites, roomAt, routes, stats, studyProblem, toAct, troopRoom, DEEP, WIN_POINTS, type Currency,
     type Action, type Card, type Game, type Player, type PlayerId, type Ship, type YearEnd,
   } from '../engine/game';
   import { hexKey, type Hex } from '../engine/hex';
@@ -21,6 +21,8 @@
   import { drawShip } from '../render/ship';
   import Banner, { type Shout } from './Banner.svelte';
   import BattleReport from './BattleReport.svelte';
+  import BuildDialog from './BuildDialog.svelte';
+  import type { Isle } from './PayPicker.svelte';
   import CardChooser from './CardChooser.svelte';
   import StartMenu from './StartMenu.svelte';
   import TechTree from './TechTree.svelte';
@@ -148,6 +150,8 @@
   /** Set when a tile needs a choice: which ships go there, or build instead. A card sails one ship. */
   let picker = $state.raw<{ readonly kind: 'move' | 'faction' | 'card'; readonly to: Hex; readonly shipIds: readonly number[]; readonly canBuild: boolean; readonly card?: Card } | null>(null);
   /** Set when a card or Recall needs a card chosen: from the discard pile, or one to burn. */
+  /** The port the player is building at, while they choose what to build and how to pay. */
+  let building = $state.raw<Hex | null>(null);
   let chooser = $state.raw<{ readonly card: Card | null } | null>(null);
   let notice = $state('');
   /** True when the notice says why something cannot be done. */
@@ -162,6 +166,17 @@
   let mapReady = $state(false);
 
   const isMyPort = (hex: Hex) => portsOf(game, ME).some((p) => sameHex(p, hex));
+  /** The player's islands not yet spent this year, for paying with. */
+  const myIsles = $derived<Isle[]>(
+    readyIslands(game, ME).map((hex) => ({
+      key: hexKey(hex),
+      name: tileName(game.map.tiles.find((t) => sameHex(t.hex, hex))!),
+      ...islandWorth(game, ME, hex),
+    })),
+  );
+  const hexesOf = (keys: readonly string[]): Hex[] => readyIslands(game, ME).filter((h) => keys.includes(hexKey(h)));
+  /** The best islands to spend on a cost, by key, or null if the player cannot pay it. */
+  const suggest = (cost: number, currency: Currency): string[] | null => payment(game, ME, cost, currency)?.exhaust.map(hexKey) ?? null;
   const myShipsAt = (hex: Hex) => game.ships.filter((s) => s.owner === ME && sameHex(s.hex, hex));
   const fromOf = (t: Tool | null): Hex | null => (t && t.kind !== 'card' ? t.from ?? null : null);
 
@@ -206,7 +221,6 @@
     const from = fromOf(tool);
     return from !== null && sites.some((h) => sameHex(h, from));
   };
-  const recruitHere = $derived(fromHere(recruitSites(game)));
   const landHere = $derived(fromHere(landSites(game)));
   const embarkHere = $derived(fromHere(embarkSites(game)));
   const plateHere = $derived(fromHere(refitSites(game)));
@@ -268,13 +282,13 @@
       : garrison.owner === DEEP
         ? `, ${garrison.count} of the Drowned ashore`
         : `, ${garrison.count} ${garrison.count === 1 ? 'troop' : 'troops'} ashore`;
-    if (holder === null) {
-      return garrison || game.ships.some((s) => sameHex(s.hex, tile.hex))
-        ? `${name}: contested, it pays nobody${held}`
-        : `${name}: a ship or troops here earn a coin each year`;
-    }
-    if (holder === DEEP) return `${name}: the Deep holds it${held}`;
-    return holder === ME ? `${name}: yours, a coin each year${held}` : `${name}: ${nameOf(game.players[holder]!)} holds it${held}`;
+    const { coin, mana } = islandWorth(game, ME, tile.hex);
+    const worth = `${coin} coin, ${mana} mana`;
+    if (holder === null) return `${name} (${worth}): land troops here to claim it`;
+    if (holder === DEEP) return `${name} (${worth}): the Deep holds it${held}`;
+    if (holder !== ME) return `${name} (${worth}): ${nameOf(game.players[holder]!)} holds it${held}`;
+    const spent = game.claims.some((c) => c.owner === ME && c.spent && sameHex(c.hex, tile.hex));
+    return `${name} (${worth}): yours, ${spent ? 'spent until next year' : 'ready to spend'}${held || ', unguarded'}`;
   }
 
   // Layout: the map fits in the space the top bar and the dock leave free.
@@ -366,8 +380,7 @@
   function celebrate(before: Game, action: Action) {
     const mine = before.active === ME;
     const coinsBefore = before.players[ME]!.coins;
-    const income = game.yearEnd?.income ?? 0;
-    const gained = me.coins - coinsBefore - income;
+    const gained = me.coins - coinsBefore;
     switch (action.type) {
       case 'move':
       case 'faction': {
@@ -381,7 +394,6 @@
         if (mine) buzz(10);
         break;
       }
-      case 'recruit':
       case 'land':
       case 'embark':
         later(120, () => burst(view.shipPoint(action.at), 'spark', 1));
@@ -467,10 +479,6 @@
     report = null;
     // At the very end the board is covered by the closing page, which has fanfare of its own.
     if (!done || game.result) return;
-    if (done.income > 0) {
-      const islands = islandsHeld(game, ME);
-      islands.forEach((hex, i) => later(250 + i * 140, () => fly(view.screenOf(hex), purse(), 1)));
-    }
     if (done.sealed.length > 0) later(300, () => burst(emblemOf(ME), 'gold', 0.8 + done.sealed.length * 0.2));
     if (done.mythos && done.mythos.doom > done.mythos.doomBefore) later(500, () => burst(emblemOf(DEEP), 'ember', 0.8));
     if (done.mythos?.awoke) {
@@ -487,27 +495,30 @@
     const by = before.players[before.active]!;
     const mine = by.id === ME;
     const name = nameOf(by);
-    const income = game.yearEnd?.income ?? 0;
     const coinsOf = (g: Game, id: PlayerId) => g.players[id]!.coins;
-    const troopsAt = (g: Game, hex: Hex) => g.ships.filter((s) => s.owner === by.id && sameHex(s.hex, hex)).reduce((n, s) => n + s.troops, 0);
     switch (action.type) {
-      case 'build':
-        return mine ? 'A new ship is ready in port.' : `${name} built a ship.`;
-      case 'recruit': {
-        const raised = troopsAt(game, action.at) - troopsAt(before, action.at);
-        return mine ? `${raised} ${raised === 1 ? 'troop comes' : 'troops come'} aboard.` : `${name} recruited troops.`;
+      case 'build': {
+        const what = [
+          action.ships > 0 && (action.ships === 1 ? 'a new ship' : `${action.ships} new ships`),
+          action.troops > 0 && (action.troops === 1 ? 'a troop' : `${action.troops} troops`),
+        ].filter(Boolean).join(' and ');
+        return mine ? `In port: ${what}.` : `${name} built ${what}.`;
       }
       case 'land': {
-        const island = TERRAIN_NAMES[game.map.tiles.find((t) => sameHex(t.hex, action.at))!.terrain].toLowerCase();
+        const tile = game.map.tiles.find((t) => sameHex(t.hex, action.at))!;
+        const island = TERRAIN_NAMES[tile.terrain].toLowerCase();
         if (game.standoff || game.battle) return mine ? 'Your troops storm the beach!' : `${name} storms the ${island}!`;
-        return mine ? 'Your troops go ashore and hold the island.' : `${name} landed troops on the ${island}.`;
+        if (!mine) return `${name} landed troops on the ${island}.`;
+        const worth = islandWorth(game, ME, action.at);
+        const claimed = before.claims.some((c) => c.owner === ME && sameHex(c.hex, action.at));
+        return claimed ? 'Your troops go ashore.' : `Your troops claim the ${island}: ${worth.coin} coin and ${worth.mana} mana a year.`;
       }
       case 'embark':
         return mine ? 'Your troops go back aboard.' : `${name} took troops back aboard.`;
       case 'card': {
         const info = CARDS[by.hand.find((c) => c.id === action.cardId)!.kind];
         if (!mine) return `${name} played ${info.name}.`;
-        const gained = coinsOf(game, ME) - coinsOf(before, ME) - income;
+        const gained = coinsOf(game, ME) - coinsOf(before, ME);
         const drawn = game.players[ME]!.hand.length - (before.players[ME]!.hand.length - 1);
         const parts = [
           gained > 0 && `+${coinCount(gained)}`,
@@ -601,7 +612,9 @@
   }
 
   const PORT_FULL = $derived(`Your port is full. Only ${me.tokens.fleet} ships fit on one tile.`);
-  const TOO_POOR = $derived(`A new ship costs ${myStats.buildCost} coins, and you have ${me.coins}. Hold islands to earn more.`);
+  const TOO_POOR = $derived(
+    `A new ship costs ${myStats.buildCost} coins, and you have ${funds(game, ME, 'coin')} to spend. Claim islands with troops to earn more.`,
+  );
   const NO_TOKENS = 'No action tokens left. Play a card, or pass.';
 
   /** Picks up a token or card if it can be used now, and says why if not. */
@@ -652,7 +665,7 @@
     if (me.tokens.action === 0) {
       warn(NO_TOKENS);
     } else if (ships === 0 && !sites.some((h) => sameHex(h, tile.hex))) {
-      warn(me.coins < myStats.buildCost ? TOO_POOR : PORT_FULL);
+      warn(roomAt(game, tile.hex) > 0 ? TOO_POOR : PORT_FULL);
     } else {
       tool = { kind: 'move', from: tile.hex };
       buzz(8);
@@ -692,12 +705,25 @@
     const origins = new Set(game.ships.filter((s) => shipIds.includes(s.id)).map((s) => hexKey(s.hex)));
     const obvious = shipIds.length === 1 || (max === 1 && origins.size === 1);
 
-    if (build && shipIds.length === 0) dispatch({ type: 'build', at: to });
+    if (build && shipIds.length === 0) openBuild(to);
     else if (!build && obvious) sail(kind, [shipIds[0]!], to);
     else if (shipIds.length > 0) {
       picker = { kind, to, shipIds, canBuild: build };
       tool = null;
     } else warn(whyNot(kind, to));
+  }
+
+  /** Opens the build dialog for a port. */
+  function openBuild(at: Hex) {
+    tool = null;
+    picker = null;
+    building = at;
+  }
+
+  function build(ships: number, troops: number, keys: readonly string[]) {
+    const at = building;
+    building = null;
+    if (at) dispatch({ type: 'build', at, ships, troops, exhaust: hexesOf(keys) });
   }
 
   function sail(kind: 'move' | 'faction' | 'card', shipIds: readonly number[], to: Hex, card?: Card) {
@@ -724,7 +750,7 @@
   }
 
   function whyNot(kind: 'move' | 'faction', to: Hex): string {
-    if (kind === 'move' && isMyPort(to) && roomAt(game, to) > 0 && me.coins < myStats.buildCost) return TOO_POOR;
+    if (kind === 'move' && isMyPort(to) && roomAt(game, to) > 0 && !sites.some((h) => sameHex(h, to))) return TOO_POOR;
     if (roomAt(game, to) <= 0) return isMyPort(to) ? PORT_FULL : `Only ${me.tokens.fleet} ships fit on one tile.`;
     if (kind === 'move') return myStats.range === 1 ? 'Too far. Ships sail one tile at a time.' : 'Too far. Ships sail up to two tiles.';
     if (ability.kind !== 'sail') return `${ability.name} works on a glowing tile.`;
@@ -976,6 +1002,7 @@
     ports={game.ports}
     ships={shipsShown}
     garrisons={game.garrisons}
+    claims={game.claims}
     me={ME}
     {factionOf}
     awake={game.deep.awake}
@@ -1056,14 +1083,7 @@
           {/if}
         {/if}
         {#if buildHere}
-          <button class="chip build" onclick={() => dispatch({ type: 'build', at: from })}>
-            Build a ship · <span class="num">{myStats.buildCost}</span> {myStats.buildCost === 1 ? 'coin' : 'coins'}
-          </button>
-        {/if}
-        {#if recruitHere}
-          <button class="chip build" title="Put {myStats.recruit} troops aboard your ships here" onclick={() => dispatch({ type: 'recruit', at: from })}>
-            Recruit · <span class="num">{RECRUIT_COST}</span> coin
-          </button>
+          <button class="chip build" title="Build ships and troops here" onclick={() => openBuild(from)}>Build…</button>
         {/if}
         {#if landHere}
           {@const held = garrisonAt(game, from)}
@@ -1160,8 +1180,8 @@
     <button onclick={startNewGame}>New game</button>
   </div>
   <p class="how">
-    Tap one of your ships, then a glowing tile, to sail. Hold islands with ships or troops to earn coins, and play cards
-    from your hand. Meet the wards to seal them: <span class="num">{WIN_POINTS}</span> sealed wins. Every year the
+    Tap one of your ships, then a glowing tile, to sail. Land troops on islands to claim them: once a year each can be
+    spent for its coins, to build ships and troops in port, or for its mana, to buy cards. Play cards from your hand. Meet the wards to seal them: <span class="num">{WIN_POINTS}</span> sealed wins. Every year the
     Sleeper's doom rises; burn the Choir's shrines and stop its rites to slow it. At <span class="num">{DOOM_MAX}</span>
     it wakes, and you have one year to sink it. Tap a horror to learn what it does.
   </p>
@@ -1245,7 +1265,7 @@
       max={choice.kind === 'move' ? roomAt(game, choice.to) : 1}
       canBuild={choice.canBuild}
       onsail={(shipIds) => sail(choice.kind, shipIds, choice.to, choice.card)}
-      onbuild={() => dispatch({ type: 'build', at: choice.to })}
+      onbuild={() => openBuild(choice.to)}
     />
   {/if}
 </Dialog>
@@ -1281,13 +1301,37 @@
   {/if}
 </Dialog>
 
+<Dialog open={building !== null} label="Build" onclose={() => (building = null)}>
+  {#if building}
+    {@const at = building}
+    <BuildDialog
+      faction={me.faction}
+      place={tileName(game.map.tiles.find((t) => sameHex(t.hex, at))!).toLowerCase()}
+      maxShips={Math.max(0, roomAt(game, at))}
+      troopRoom={(ships) => troopRoom(game, at, ships)}
+      costOf={(ships, troops) => buildCost(me, ships, troops)}
+      shipCost={myStats.buildCost}
+      perCoin={myStats.recruit}
+      purse={me.coins}
+      islands={myIsles}
+      suggest={(cost) => suggest(cost, 'coin')}
+      problem={(ships, troops, keys) =>
+        buildProblem(game, at, ships, troops) ?? paymentProblem(game, ME, hexesOf(keys), buildCost(me, ships, troops), 'coin')}
+      onbuild={build}
+    />
+  {/if}
+</Dialog>
+
 <!-- Closing the market means being done with it. -->
 <Dialog open={shopping} label="The market" onclose={() => shopping && dispatch({ type: 'done' })}>
   <Market
     cards={game.market}
     coins={me.coins}
+    islands={myIsles}
+    suggest={(cost) => suggest(cost, 'mana')}
+    problem={(cost, keys) => paymentProblem(game, ME, hexesOf(keys), cost, 'mana')}
     news={marketNews}
-    onbuy={(cardId) => dispatch({ type: 'buy', cardId })}
+    onbuy={(cardId, keys) => dispatch({ type: 'buy', cardId, exhaust: hexesOf(keys) })}
     ondone={() => dispatch({ type: 'done' })}
   />
 </Dialog>

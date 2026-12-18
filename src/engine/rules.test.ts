@@ -6,7 +6,8 @@ import { DEEP, HORRORS, type HorrorKind } from './deep';
 import { FACTION_IDS, type FactionId } from './factions';
 import {
   abilityReady, applyAction, cardPicks, cardRoutes, cardTargets, embarkSites, holderOf, isLegal, landSites, newGame,
-  portsOf, recallable, recruitSites, refitSites, routes, stats, studyProblem, toAct,
+  buildSites, funds, islandWorth, payment, paymentProblem, portsOf, recallable, refitSites, routes, stats, studyProblem,
+  toAct,
   type Action, type Game, type Player, type PlayerId, type Ship,
 } from './game';
 import { CENTER, hexDistance, hexKey, hexNeighbors, type Hex } from './hex';
@@ -79,19 +80,24 @@ describe('troops', () => {
   const home = portsOf(start, 0)[0]!;
   const [island, sea] = shore(start);
 
-  it('are recruited in port, a token and a coin for two, as far as the ships have room', () => {
+  it('are built in port, a coin for two, as far as the ships have room', () => {
     const game = edit(withShips(start, [0, home], [0, home, { troops: 1 }]), { coins: 3 });
-    expect(recruitSites(game)).toEqual([home]);
-    const after = applyAction(game, { type: 'recruit', at: home });
-    expect(after.ships.map((s) => s.troops)).toEqual([2, 1]);
-    expect(after.ships.reduce((n, s) => n + s.troops, 0)).toBe(3);
-    expect(after.players[0]!.coins).toBe(2);
+    const build = (ships: number, troops: number) => ({ type: 'build', at: home, ships, troops, exhaust: [] }) as const;
+    expect(buildSites(edit(game, { coins: 1 }))).toEqual([home]);
+    const after = applyAction(game, build(0, 3));
+    expect(after.ships.map((s) => s.troops)).toEqual([2, 2]);
+    expect(after.players[0]!.coins).toBe(1);
     expect(after.players[0]!.tokens.action).toBe(2);
-    expect(recruitSites(edit(game, { coins: 0 }))).toEqual([]);
-    expect(recruitSites(withShips(game, [0, home, { troops: 2 }]))).toEqual([]);
+    expect(isLegal(game, build(0, 4))).toBe(false);
+    expect(isLegal(edit(game, { coins: 0 }), build(0, 1))).toBe(false);
+    expect(buildSites(withShips(edit(game, { coins: 1 }), [0, home, { troops: 2 }]))).toEqual([]);
+    // Built with a ship, they can go aboard it too: a ship and five troops cost 2 + 3.
+    const both = applyAction(edit(game, { coins: 5 }), build(1, 5));
+    expect(both.ships.map((s) => s.troops)).toEqual([2, 2, 2]);
+    expect(both.players[0]!.coins).toBe(0);
   });
 
-  it('land on islands free of horrors, and the garrison holds the island once the ships sail on', () => {
+  it('land on islands free of horrors and claim them, and the claim stays when everyone leaves', () => {
     let game = withShips(start, [0, island, { troops: 2 }], horror('kraken', CENTER));
     expect(landSites(game)).toEqual([island]);
     expect(landSites(withShips(start, [0, sea, { troops: 2 }]))).toEqual([]);
@@ -99,12 +105,23 @@ describe('troops', () => {
     game = applyAction(game, { type: 'land', at: island });
     expect(game.garrisons).toEqual([{ owner: 0, hex: island, count: 2 }]);
     expect(game.ships[0]!.troops).toBe(0);
-    const away = { ...game, ships: game.ships.map((s) => (s.owner === 0 ? { ...s, hex: sea } : s)) };
+    expect(game.claims).toEqual([{ owner: 0, hex: island, spent: false }]);
+    const away = { ...game, ships: game.ships.map((s) => (s.owner === 0 ? { ...s, hex: sea } : s)), garrisons: [] };
     expect(holderOf(away, island)).toBe(0);
-    // A Choir ship blockades it.
-    const blockaded = { ...away, ships: away.ships.map((s) => (s.owner === DEEP ? { ...s, hex: island } : s)) };
-    expect(holderOf(blockaded, island)).toBeNull();
-    expect(endYear({ ...away, active: 0 }).yearEnd!.income).toBe(1);
+  });
+
+  it('lose their island to the Drowned when nobody is left to hold it', () => {
+    // The Drowned already stand on every other island, so ours is the only free one.
+    const others = islandsOf(start).filter((h) => hexKey(h) !== hexKey(island)).map((hex) => ({ owner: DEEP, hex, count: 1 }));
+    const left: Game = { ...withShips(start, [0, sea]), garrisons: others, claims: [{ owner: 0, hex: island, spent: false }] };
+    const omen = (g: Game): Game => ({ ...g, deep: { ...g.deep, omens: ['drowned'] } });
+    const lost = endYear(omen(left));
+    expect(lost.claims).toEqual([]);
+    expect(holderOf(lost, island)).toBe(DEEP);
+    expect(lost.yearEnd!.mythos!.outcome).toMatch(/was yours/);
+    // A garrison keeps it: the island is not free, and they only grow where they stand.
+    const held = endYear(omen({ ...left, garrisons: [...others, { owner: 0, hex: island, count: 1 }] }));
+    expect(held.claims).toEqual([{ owner: 0, hex: island, spent: false }]);
   });
 
   it('go back aboard from their garrison', () => {
@@ -119,8 +136,7 @@ describe('troops', () => {
     const outcomes = new Set<PlayerId>();
     for (let turn = 0; turn < 60; turn++) {
       const game = withShips({ ...start, turn, garrisons: [{ owner: DEEP, hex: island, count: 2 }] }, [0, island, { troops: 2 }]);
-      expect(holderOf(game, island)).toBeNull();
-      expect(holderOf({ ...game, ships: [] }, island)).toBe(DEEP);
+      expect(holderOf(game, island)).toBe(DEEP);
       const after = applyAction(game, { type: 'land', at: island });
       const battle = after.battle!;
       expect(battle.kind).toBe('land');
@@ -128,6 +144,8 @@ describe('troops', () => {
       for (const roll of battle.throws.flatMap((t) => t.rolls)) expect(roll.hit).toBe(roll.value >= (roll.owner === DEEP ? 7 : 8));
       const held = after.garrisons.find((g) => hexKey(g.hex) === hexKey(island));
       if (held) outcomes.add(held.owner);
+      // Only a win on the beach claims the island.
+      expect(after.claims).toEqual(held?.owner === 0 ? [{ owner: 0, hex: island, spent: false }] : []);
       expect(after.ships).toHaveLength(1);
     }
     expect(outcomes).toEqual(new Set([0, DEEP]));
@@ -137,6 +155,60 @@ describe('troops', () => {
     const game = withShips(start, [0, sea, { troops: 2 }], horror('cultist', island));
     const after = applyAction(game, { type: 'move', shipIds: [1], to: island });
     if (count(after, 0) === 0) expect(after.ships.every((s) => s.owner !== 0)).toBe(true);
+  });
+});
+
+describe('islands', () => {
+  const start = bare();
+  const islands = islandsOf(start);
+
+  it('are each worth some coin and mana, leaning by terrain', () => {
+    for (let seed = 0; seed < 30; seed++) {
+      const map = newGame(seed).map;
+      for (const t of map.tiles) {
+        if (!ISLANDS.has(t.terrain)) expect([t.coin, t.mana]).toEqual([undefined, undefined]);
+        else {
+          expect(t.coin! + t.mana!).toBeGreaterThanOrEqual(2);
+          expect(t.coin! + t.mana!).toBeLessThanOrEqual(4);
+          if (t.terrain === 'beach' || t.terrain === 'jungle') expect(t.coin).toBeGreaterThan(t.mana!);
+          if (t.terrain === 'haunted' || t.terrain === 'temple') expect(t.mana).toBeGreaterThan(t.coin!);
+        }
+      }
+    }
+  });
+
+  it('pay for building with their coins, the purse paying the rest, and are spent until next year', () => {
+    const home = portsOf(start, 0)[0]!;
+    const coinIsles = islands.filter((h) => islandWorth(start, 0, h).coin >= 2).slice(0, 2);
+    let game = edit({ ...withShips(start, [0, home]), claims: coinIsles.map((hex) => ({ owner: 0, hex, spent: false })) }, { coins: 1 });
+    expect(funds(game, 0, 'coin')).toBe(1 + coinIsles.reduce((n, h) => n + islandWorth(start, 0, h).coin, 0));
+    // One island is enough for a ship: the best payment spends it and keeps the purse.
+    const paid = payment(game, 0, 2, 'coin')!;
+    expect([paid.exhaust.length, paid.coins]).toEqual([1, 0]);
+    // Spending both is wasteful, and refused.
+    expect(paymentProblem(game, 0, coinIsles, 2, 'coin')).toMatch(/not needed/);
+    expect(paymentProblem(game, 0, [islands.find((h) => !coinIsles.includes(h))!], 2, 'coin')).toMatch(/your own islands/);
+    game = applyAction(game, { type: 'build', at: home, ships: 1, troops: 0, exhaust: paid.exhaust });
+    expect(game.claims.filter((c) => c.spent).map((c) => c.hex)).toEqual(paid.exhaust);
+    expect(game.players[0]!.coins).toBe(1);
+    // Spent islands cannot pay again this year, and are ready once the next one starts.
+    expect(paymentProblem(game, 0, paid.exhaust, 2, 'coin')).toMatch(/not yet spent/);
+    game = endYear(game);
+    expect(game.claims.some((c) => c.spent)).toBe(true);
+    while (game.phase === 'market') game = applyAction(game, { type: 'done' });
+    expect(game.claims.every((c) => !c.spent)).toBe(true);
+  });
+
+  it('pay for cards with their mana', () => {
+    const manaIsle = islands.find((h) => islandWorth(start, 0, h).mana >= 2)!;
+    let game = endYear(edit({ ...start, claims: [{ owner: 0, hex: manaIsle, spent: false }] }, { coins: 0 }));
+    const mana = islandWorth(game, 0, manaIsle).mana;
+    const card = game.market.find((c) => CARDS[c.kind].cost > 0 && CARDS[c.kind].cost <= mana);
+    if (!card) return;
+    expect(isLegal(game, { type: 'buy', cardId: card.id, exhaust: [] })).toBe(false);
+    game = applyAction(game, { type: 'buy', cardId: card.id, exhaust: [manaIsle] });
+    expect(game.claims[0]!.spent).toBe(true);
+    expect(game.players[0]!.discard.map((c) => c.id)).toContain(card.id);
   });
 });
 
@@ -172,13 +244,14 @@ describe('technology', () => {
 
   it('changes what a player can do', () => {
     const p = bare().players[0]!;
-    expect(stats({ ...p, techs: ['ledgers', 'shipyards', 'guild'] })).toMatchObject({ hand: 6, buildCost: 0, islandPay: 2 });
+    expect(stats({ ...p, techs: ['ledgers', 'shipyards', 'guild'] })).toMatchObject({ hand: 6, buildCost: 0, islandBonus: 1 });
     expect(stats({ ...p, techs: ['marines', 'carronades'] })).toMatchObject({ hold: 4, recruit: 3, seaSharpen: 2 });
     const fast = withShips(edit(bare(), { techs: ['winds', 'charts', 'compass'] }), [0, CENTER]);
     expect(Math.max(...routes(fast, 'move').map((r) => hexDistance(r.to, CENTER)))).toBe(2);
     const [island] = shore(bare());
-    const rich = withShips(edit(bare(), { techs: ['ledgers', 'shipyards', 'guild'] }), [0, island]);
-    expect(endYear(rich).yearEnd!.income).toBe(2);
+    const plain = islandWorth(bare(), 0, island);
+    const rich = edit(bare(), { techs: ['ledgers', 'shipyards', 'guild'] });
+    expect(islandWorth(rich, 0, island)).toEqual({ coin: plain.coin + 1, mana: plain.mana + 1 });
   });
 
   it('gets its lore from forbidden books, a few rare ones in each market', () => {
@@ -322,7 +395,7 @@ describe('the captain AI', () => {
       expect(game).toEqual(run(seed).game);
       u.forEach((t) => used.add(t));
     }
-    expect([...used]).toEqual(expect.arrayContaining(['recruit', 'faction', 'build', 'buy', 'move', 'card', 'deep']));
+    expect([...used]).toEqual(expect.arrayContaining(['land', 'faction', 'build', 'buy', 'move', 'card', 'deep']));
   }, 60_000);
 });
 
@@ -340,12 +413,18 @@ describe('the wards', () => {
     const met = (g: Game, id: keyof typeof OBJECTIVES) => OBJECTIVES[id].isMet(g, 0);
     expect(met(edit(game, { coins: 10 }), 'hoard')).toBe(true);
     expect(met(edit(game, { coins: 9 }), 'hoard')).toBe(false);
+    // Islands count for their coins, unless already spent.
+    const rich = islandsOf(game).find((h) => islandWorth(game, 0, h).coin > 0)!;
+    const purse = 10 - islandWorth(game, 0, rich).coin;
+    expect(met(edit({ ...game, claims: [{ owner: 0, hex: rich, spent: false }] }, { coins: purse }), 'hoard')).toBe(true);
+    expect(met(edit({ ...game, claims: [{ owner: 0, hex: rich, spent: true }] }, { coins: purse }), 'hoard')).toBe(false);
     expect(met(edit(game, { techs: ['winds', 'ledgers'] }), 'scholar')).toBe(true);
     const islands = islandsOf(game);
-    expect(met(withShips(game, ...islands.slice(0, 4).map((h): ShipSpec => [0, h])), 'isles')).toBe(true);
-    expect(met({ ...withShips(game, ...islands.slice(0, 3).map((h): ShipSpec => [0, h])), garrisons: [{ owner: 0, hex: islands[5]!, count: 1 }] }, 'isles')).toBe(true);
-    // The Drowned on one of them spoil it.
-    expect(met({ ...withShips(game, ...islands.slice(0, 3).map((h): ShipSpec => [0, h])), garrisons: [{ owner: DEEP, hex: islands[0]!, count: 1 }] }, 'isles')).toBe(false);
+    const claimed = (n: number) => ({ ...game, claims: islands.slice(0, n).map((hex) => ({ owner: 0, hex, spent: true })) });
+    expect(met(claimed(4), 'isles')).toBe(true);
+    expect(met(claimed(3), 'isles')).toBe(false);
+    // Ships alone hold nothing.
+    expect(met(withShips(game, ...islands.slice(0, 4).map((h): ShipSpec => [0, h])), 'isles')).toBe(false);
     expect(met({ ...game, ports: [...game.ports, { owner: 0, hex: CENTER }, { owner: 0, hex: islands[0]! }] }, 'harbours')).toBe(true);
     expect(met({ ...game, ports: [...game.ports, { owner: 0, hex: CENTER }, { owner: DEEP, hex: islands[0]! }] }, 'harbours')).toBe(false);
     const temple = game.map.tiles.find((t) => t.terrain === 'temple')!.hex;

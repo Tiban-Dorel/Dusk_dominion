@@ -56,3 +56,9 @@ export const LORE_ICON =
   `<path d="M24 16c6-4 13-5 20-3v26c-7-2-14-1-20 3Z" fill="#e2d3b6" stroke="#5a2f48" stroke-width="2" stroke-linejoin="round"/>` +
   `<path d="M9 22h10M9 27h10M29 22h10M29 27h8" stroke="#c79be0" stroke-width="2" stroke-linecap="round"/>` +
   `<path d="m24 1 2.2 5.3L32 8l-5.8 1.7L24 15l-2.2-5.3L16 8l5.8-1.7Z" fill="#c79be0"/>`;
+
+/** A pale sea-fire rising from a shell: mana, spent on cards. Cold where coins are warm, so the two never mix. */
+export const MANA_ICON =
+  `<path d="M7 35c5 8 29 8 34 0-7 3-27 3-34 0Z" fill="#3c6f8f" stroke="#1d2b4a" stroke-width="2" stroke-linejoin="round"/>` +
+  `<path d="M24 3c3 8 12 12 12 21a12 12 0 0 1-24 0c0-6 4-8 6-13 1 4 3 5 4 6 1-5 1-9 2-14Z" fill="#6fd6e0" stroke="#1d4a6a" stroke-width="2" stroke-linejoin="round"/>` +
+  `<path d="M24 17c2 5 6 7 6 11a6 6 0 0 1-12 0c0-3 3-5 6-11Z" fill="#e6fbff"/>`;

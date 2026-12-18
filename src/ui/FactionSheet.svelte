@@ -66,9 +66,9 @@
   <svg viewBox="-50 -42 100 84" aria-hidden="true">{@html drawShip(faction.id)}</svg>
   <p>
     <b><span class="num">{shipCount}</span> {shipCount === 1 ? 'ship' : 'ships'}, <span class="num">{troops}</span> {troops === 1 ? 'troop' : 'troops'}</b><br />
-    An action token sails ships {s.range === 1 ? 'one tile' : 'up to two tiles'}, builds a new one in port for
-    <span class="num">{s.buildCost}</span> {s.buildCost === 1 ? 'coin' : 'coins'}, recruits <span class="num">{s.recruit}</span> troops in port
-    for a coin, or lands troops on an island. Each ship carries <span class="num">{s.hold}</span> troops.
+    An action token sails ships {s.range === 1 ? 'one tile' : 'up to two tiles'}, builds ships and troops in port, or
+    lands troops on an island to claim it. A ship costs <span class="num">{s.buildCost}</span> {s.buildCost === 1 ? 'coin' : 'coins'},
+    and a coin raises <span class="num">{s.recruit}</span> troops. Each ship carries <span class="num">{s.hold}</span> troops.
   </p>
 </div>
 

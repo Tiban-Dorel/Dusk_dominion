@@ -2,11 +2,11 @@
   import { untrack } from 'svelte';
   import { fade } from 'svelte/transition';
   import type { FactionId } from '../engine/factions';
-  import { DEEP, holderOf, type Garrison, type PlayerId, type Port, type Ship } from '../engine/game';
+  import { claimAt, DEEP, holderOf, type Claim, type Garrison, type PlayerId, type Port, type Ship } from '../engine/game';
   import { CENTER, hexDistance, hexKey, type Hex } from '../engine/hex';
-  import { ISLANDS, TERRAIN_NAMES, type GameMap, type Tile } from '../engine/map';
+  import { ISLANDS, TERRAIN_NAMES, worthOf, type GameMap, type Tile } from '../engine/map';
   import { DEEP_COLOR, drawMaw, drawShrine, HORROR_DEFS } from '../render/deep';
-  import { ACTION_TOKEN, COIN_ICON } from '../render/icons';
+  import { ACTION_TOKEN, COIN_ICON, MANA_ICON } from '../render/icons';
   import { boundsOf, HEX_HEIGHT, HEX_SIZE, hexToPoint, pointToHex, type Point } from '../render/layout';
   import { PALETTE } from '../render/palette';
   import { discard, loadSvg, paint, release } from '../render/raster';
@@ -24,6 +24,8 @@
     ships: readonly Ship[];
     /** Troops ashore, each holding its island. */
     garrisons: readonly Garrison[];
+    /** Islands claimed by players, spent or ready. */
+    claims: readonly Claim[];
     /** The player at this screen, who may only drag their own ships. */
     me: PlayerId;
     factionOf: (player: PlayerId) => FactionId;
@@ -56,7 +58,7 @@
     ready?: boolean;
   }
   let {
-    map, ports, ships, garrisons, me, factionOf, awake = false, insets, selected, targets, canGrab, armed, battleAt, hovered, grabbedShip, ontap,
+    map, ports, ships, garrisons, claims, me, factionOf, awake = false, insets, selected, targets, canGrab, armed, battleAt, hovered, grabbedShip, ontap,
     onshipgrab, ontargetkey, zoomed = $bindable(false), moving = $bindable(false), ready = $bindable(false),
   }: Props = $props();
 
@@ -98,11 +100,20 @@
   const drawn = $derived(
     map.tiles.map((t) => ({ key: hexKey(t.hex), at: hexToPoint(t.hex), art: drawTile(t, map.seed) })),
   );
-  /** Islands pay a coin a year to whoever holds them; a badge says so, ringed in the holder's colour. */
+  /**
+   * What each island is worth in coins and mana, on a badge ringed in its holder's colour. A claimed island already
+   * spent this year is dimmed until the next.
+   */
   const islands = $derived(
     map.tiles
       .filter((t) => ISLANDS.has(t.terrain))
-      .map((t) => ({ key: hexKey(t.hex), at: hexToPoint(t.hex), holder: holderOf({ map, ships, garrisons }, t.hex) })),
+      .map((t) => ({
+        key: hexKey(t.hex),
+        at: hexToPoint(t.hex),
+        worth: worthOf(t),
+        holder: holderOf({ claims, garrisons }, t.hex),
+        spent: claimAt({ claims }, t.hex)?.spent ?? false,
+      })),
   );
 
   /*
@@ -117,6 +128,14 @@
   let board = $state.raw<Patch | null>(null);
   let detail = $state.raw<Patch | null>(null);
   let boardSeed: number | null = null;
+  /**
+   * Bumped when the browser may have thrown the painted glass away: a hidden tab, a page kept in the back-forward
+   * cache, or a lost graphics context. Both pictures are painted again; ships never float over an empty sea.
+   */
+  let fresh = $state(0);
+  /** The value of fresh when each picture was painted. */
+  let boardFresh = 0;
+  let detailFresh = 0;
   let boardJob = 0;
   let detailJob = 0;
   /** Past 3, extra pixels are invisible and cost memory. */
@@ -141,9 +160,10 @@
     const canvas = boardCanvas;
     if (!canvas || width === 0) return;
     const seed = map.seed;
+    const round = fresh;
     const want = boardPatch(bounds, fitted.scale, pixelRatio());
     const have = untrack(() => board);
-    if (have && boardSeed === seed && have.px >= want.px * 0.8) return;
+    if (have && boardSeed === seed && boardFresh === round && have.px >= want.px * 0.8) return;
     if (boardSeed !== seed) {
       // Never show the last game's sea under this game's ships.
       board = null;
@@ -155,6 +175,7 @@
         if (job !== boardJob) return discard(image);
         paint(canvas, image);
         boardSeed = seed;
+        boardFresh = round;
         board = want;
       })
       .catch((error: unknown) => console.error(error));
@@ -166,6 +187,7 @@
     const base = board;
     const cam = camera;
     const size = view;
+    const round = fresh;
     if (!canvas || !base) return;
     const ratio = pixelRatio();
     if (sharpEnough(base, cam, ratio)) {
@@ -177,7 +199,7 @@
       return;
     }
     const have = untrack(() => detail);
-    if (have && covers(have, cam, size, base, ratio)) return;
+    if (have && detailFresh === round && covers(have, cam, size, base, ratio)) return;
     const timer = setTimeout(() => {
       const want = detailPatch(cam, size, base, ratio);
       if (!want) return;
@@ -186,11 +208,71 @@
         .then((image) => {
           if (job !== detailJob) return discard(image);
           paint(canvas, image);
+          detailFresh = round;
           detail = want;
         })
         .catch((error: unknown) => console.error(error));
     }, SETTLE_MS);
     return () => clearTimeout(timer);
+  });
+
+  /** Points across the board, as fractions of its size, checked for paint. */
+  const SAMPLES: readonly (readonly [number, number])[] = [[0.5, 0.5], [0.3, 0.3], [0.7, 0.3], [0.3, 0.7], [0.7, 0.7]];
+  /** True when the board canvas has lost its picture: none of a few points across it is painted. */
+  function blank(canvas: HTMLCanvasElement): boolean {
+    if (canvas.width === 0 || canvas.height === 0) return true;
+    try {
+      const pen = canvas.getContext('2d');
+      if (!pen) return true;
+      for (const [fx, fy] of SAMPLES) {
+        const x = Math.floor(canvas.width * fx);
+        const y = Math.floor(canvas.height * fy);
+        if (pen.getImageData(x, y, 1, 1).data[3] !== 0) return false;
+      }
+      return true;
+    } catch {
+      // A canvas the browser will not read back: repaint, but keep showing what is there meanwhile.
+      return false;
+    }
+  }
+
+  /**
+   * Paints the glass again. When the old picture is gone, the ship's wheel shows until the new one is ready, rather
+   * than ships over nothing.
+   */
+  function repaint(lost: boolean) {
+    if (lost) {
+      board = null;
+      detail = null;
+    }
+    fresh++;
+  }
+
+  // Coming back to the page: browsers may drop a hidden tab's canvases, often without saying so.
+  $effect(() => {
+    const canvas = boardCanvas;
+    const close = detailCanvas;
+    if (!canvas) return;
+    const back = () => {
+      if (document.visibilityState !== 'visible') return;
+      repaint(untrack(() => board) !== null && blank(canvas));
+    };
+    const shown = (e: PageTransitionEvent) => {
+      if (e.persisted) back();
+    };
+    const lost = () => repaint(true);
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('pageshow', shown);
+    canvas.addEventListener('contextlost', lost);
+    canvas.addEventListener('contextrestored', lost);
+    close?.addEventListener('contextrestored', lost);
+    return () => {
+      document.removeEventListener('visibilitychange', back);
+      window.removeEventListener('pageshow', shown);
+      canvas.removeEventListener('contextlost', lost);
+      canvas.removeEventListener('contextrestored', lost);
+      close?.removeEventListener('contextrestored', lost);
+    };
   });
 
   const RING: Record<FactionId, string> = { lantern: '#8fb8ff', tithe: '#ff6b5e', archive: '#5fd8cc', leviathan: '#f0b55a' };
@@ -456,9 +538,12 @@
           {@html drawMaw(awake)}
         </g>
         {#each islands as island (island.key)}
-          <g transform="translate({island.at.x + 50} {island.at.y - 64})" aria-hidden="true">
-            <circle r="17" fill="#0d1226d0" stroke={island.holder === null ? '#ffc48a80' : ringOf(island.holder)} stroke-width={island.holder === null ? 2 : 4} />
-            <g transform="translate(-12 -12) scale(.5)">{@html COIN_ICON}</g>
+          <g class="worth" class:spent={island.spent} transform="translate({island.at.x + 42} {island.at.y - 64})" aria-hidden="true">
+            <rect x="-29" y="-15" width="58" height="30" rx="15" fill="#0d1226d8" stroke={island.holder === null ? '#ffc48a80' : ringOf(island.holder)} stroke-width={island.holder === null ? 2 : 4} />
+            <g transform="translate(-27 -11) scale(.46)">{@html COIN_ICON}</g>
+            <text x="-3.5" y="6" text-anchor="middle" class="count">{island.worth.coin}</text>
+            <g transform="translate(1 -11) scale(.46)">{@html MANA_ICON}</g>
+            <text x="24" y="6" text-anchor="middle" class="count">{island.worth.mana}</text>
           </g>
         {/each}
         {#each garrisons as garrison (hexKey(garrison.hex))}
@@ -534,6 +619,12 @@
   .count {
     font: 700 15px 'IM Fell English', Georgia, serif;
     fill: #f7e6d3;
+  }
+  .worth {
+    transition: opacity 0.4s;
+  }
+  .worth.spent {
+    opacity: 0.4;
   }
   .map {
     position: absolute;

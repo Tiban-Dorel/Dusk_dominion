@@ -1,5 +1,5 @@
 import { hexDisc, hexKey, hexNeighbors, type Hex } from './hex';
-import { createRng } from './rng';
+import { createRng, hashSeed } from './rng';
 
 export type Terrain = 'sea' | 'shallows' | 'kelp' | 'beach' | 'haunted' | 'jungle' | 'temple' | 'ruins' | 'wreck';
 
@@ -18,13 +18,36 @@ export const TERRAIN_NAMES: Record<Terrain, string> = {
 /** Every terrain but open sea, dealt in turn so each appears about equally often. */
 export const FEATURES: readonly Terrain[] = ['shallows', 'kelp', 'beach', 'haunted', 'jungle', 'temple', 'ruins', 'wreck'];
 
-/** Tiles with land on them. A ship there at the end of a year earns its owner a coin. */
+/** Tiles with land on them: troops can go ashore there and claim them. */
 export const ISLANDS: ReadonlySet<Terrain> = new Set<Terrain>(['beach', 'haunted', 'jungle', 'temple', 'ruins']);
+
+/**
+ * What an island can be spent for, once a year: coins toward ships and troops, or mana toward cards. Each terrain leans
+ * its own way: beaches and jungles trade and build, haunted coves and temples hold power, and ruins a little of both.
+ */
+export interface Worth {
+  readonly coin: number;
+  readonly mana: number;
+}
+const WORTHS: Partial<Record<Terrain, readonly (readonly [number, number])[]>> = {
+  beach: [[2, 0], [2, 1], [3, 0]],
+  jungle: [[3, 0], [2, 1], [3, 1]],
+  haunted: [[0, 2], [1, 2], [0, 3]],
+  temple: [[0, 3], [1, 2], [1, 3]],
+  ruins: [[1, 1], [2, 2], [1, 2], [2, 1]],
+};
 
 export interface Tile {
   readonly hex: Hex;
   readonly terrain: Terrain;
+  /** Islands only: coins it pays toward building when spent. */
+  readonly coin?: number;
+  /** Islands only: mana it pays toward cards when spent. */
+  readonly mana?: number;
 }
+
+/** What an island is worth; a tile without values counts one of each. */
+export const worthOf = (tile: Tile): Worth => ({ coin: tile.coin ?? 1, mana: tile.mana ?? 1 });
 
 /** Plain data, so it can be saved as JSON and handed to the AI worker. */
 export interface GameMap {
@@ -55,7 +78,15 @@ export function generateMap(seed: number, radius = 3): GameMap {
       bestClumping = clumping;
     }
   }
-  return { seed, radius, tiles: best };
+  // Worth is dealt from its own stream, so the same seed still lays out the same sea.
+  const deal = createRng(hashSeed(seed, 0x1517));
+  const tiles = best.map((t): Tile => {
+    const options = WORTHS[t.terrain];
+    if (!options) return t;
+    const [coin, mana] = options[deal.int(0, options.length - 1)]!;
+    return { ...t, coin, mana };
+  });
+  return { seed, radius, tiles };
 }
 
 /** Counts neighbouring pairs that share the same feature. */

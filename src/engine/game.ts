@@ -7,7 +7,7 @@ import {
 import { TALES, type EventRecord } from './events';
 import { FACTIONS, type FactionId, type Tokens } from './factions';
 import { CENTER, hexDistance, hexKey, hexNeighbors, type Hex } from './hex';
-import { generateMap, ISLANDS, type GameMap } from './map';
+import { generateMap, ISLANDS, worthOf, type GameMap, type Worth } from './map';
 import { OBJECTIVE_IDS, OBJECTIVES, type Board, type ObjectiveId } from './objectives';
 import { createRng, hashSeed, type Rng } from './rng';
 import { BASE_BUILD_COST, BASE_HAND, statsOf, type Stats } from './stats';
@@ -53,6 +53,26 @@ export interface Garrison {
   readonly owner: PlayerId;
   readonly hex: Hex;
   readonly count: number;
+}
+
+/**
+ * An island a player has claimed by landing troops on it. It stays theirs, troops or no troops, until a foe beats their
+ * garrison there or comes ashore where they have none. Once a year it can be spent, for its coins toward ships and
+ * troops or for its mana toward cards; spent islands are ready again when the next year starts.
+ */
+export interface Claim {
+  readonly owner: PlayerId;
+  readonly hex: Hex;
+  readonly spent: boolean;
+}
+
+/** What an island is spent for. */
+export type Currency = 'coin' | 'mana';
+
+/** A way to pay: islands to spend, and coins from the purse for the rest. */
+export interface Payment {
+  readonly exhaust: readonly Hex[];
+  readonly coins: number;
 }
 
 /** Changes to next year's action tokens and hand, left by events. */
@@ -127,8 +147,6 @@ export interface Mythos {
 /** What happened when a year ended, for the screen to tell. */
 export interface YearEnd {
   readonly year: number;
-  /** Coins the player earned from islands. */
-  readonly income: number;
   /** Wards sealed this year. */
   readonly sealed: readonly ObjectiveId[];
   /** Wards that ran out of time this year. */
@@ -193,6 +211,8 @@ export interface Game {
   readonly ports: readonly Port[];
   readonly ships: readonly Ship[];
   readonly garrisons: readonly Garrison[];
+  /** Islands claimed by players. The Deep claims none: the Drowned simply stand on theirs. */
+  readonly claims: readonly Claim[];
   readonly nextShipId: number;
   readonly nextCardId: number;
   /** The cards for sale, face up. */
@@ -227,10 +247,11 @@ export type Action =
    * on `to`, or a card (`pickId`) back from the discard pile.
    */
   | { readonly type: 'faction'; readonly shipId?: number; readonly to?: Hex; readonly pickId?: number }
-  /** A new ship in one of the player's ports, for one action token and some coins. */
-  | { readonly type: 'build'; readonly at: Hex }
-  /** Troops aboard the player's ships in one of their ports, for one action token and a coin. */
-  | { readonly type: 'recruit'; readonly at: Hex }
+  /**
+   * New ships and troops in one of the player's ports, for one action token. Troops go aboard the ships there, new ones
+   * included. Paid for by spending islands for their coins (`exhaust`), and coins from the purse for the rest.
+   */
+  | { readonly type: 'build'; readonly at: Hex; readonly ships: number; readonly troops: number; readonly exhaust: readonly Hex[] }
   /** Every troop aboard the player's ships on an island goes ashore, for one action token. */
   | { readonly type: 'land'; readonly at: Hex }
   /** The player's garrison on an island boards their ships there, as many as fit, for one action token. */
@@ -244,8 +265,8 @@ export type Action =
   | { readonly type: 'pledge'; readonly cardId: number | null }
   /** Sits out the rest of the year. */
   | { readonly type: 'pass' }
-  /** Buys a card from the market into the discard pile. */
-  | { readonly type: 'buy'; readonly cardId: number }
+  /** Buys a card from the market into the discard pile, spending islands for their mana and coins for the rest. */
+  | { readonly type: 'buy'; readonly cardId: number; readonly exhaust: readonly Hex[] }
   /** Spends lore on a technology, at sea on the player's turn. Free: the turn goes on. */
   | { readonly type: 'study'; readonly techId: TechId }
   /** Stops buying for this year. */
@@ -261,12 +282,12 @@ export interface Route {
 
 /** What a ship costs with no technology. The real price is `stats(player).buildCost`. */
 export const BUILD_COST = BASE_BUILD_COST;
-export const RECRUIT_COST = 1;
 /** Cards drawn each year with no technology. The real count is `stats(player).hand`. */
 export const HAND_SIZE = BASE_HAND;
 /** Wards to seal to win. */
 export const WIN_POINTS = 5;
 export const START_COINS = 1;
+export const START_TROOPS = 2;
 export const MARKET_SIZE = 5;
 /** Wards face up when the game starts: then one more each year. */
 export const OPENING_WARDS = 2;
@@ -300,7 +321,8 @@ export function newGame(seed: number, faction: FactionId = 'lantern'): Game {
     scored: [],
   };
   const players = [human];
-  const ships: Ship[] = [{ id: 1, owner: 0, hex: home, troops: 0, plated: false }];
+  // The first ship sails with a landing party, so the first island can be claimed in the first year.
+  const ships: Ship[] = [{ id: 1, owner: 0, hex: home, troops: START_TROOPS, plated: false }];
   const ports: Port[] = [{ owner: 0, hex: home }];
 
   // The Deep opens with a shrine and its Choir ship on the far side of the sea, and the Drowned by the Maw.
@@ -318,7 +340,7 @@ export function newGame(seed: number, faction: FactionId = 'lantern'): Game {
   const supply = marketDeck(rng, nextCardId);
   // The first wards should take some doing: the player does not start out meeting the first.
   const order = rng.shuffle(OBJECTIVE_IDS);
-  const board: Board = { map, ships, ports, garrisons, players };
+  const board: Board = { map, ships, ports, garrisons, players, claims: [] };
   const first = Math.max(0, order.findIndex((id) => !OBJECTIVES[id].isMet(board, 0)));
   const objectives = [order[first]!, ...order.filter((_, i) => i !== first)];
   return {
@@ -331,6 +353,7 @@ export function newGame(seed: number, faction: FactionId = 'lantern'): Game {
     ports,
     ships,
     garrisons,
+    claims: [],
     nextShipId: 3,
     nextCardId: nextCardId + supply.length,
     market: supply.slice(0, MARKET_SIZE),
@@ -388,9 +411,6 @@ function startingHexes(map: GameMap, count: number): Hex[] {
 
 export const victoryPoints = (player: Player): number => player.scored.length;
 
-/** The parts of the board that say who holds which island. */
-type Terrain = Pick<Board, 'map' | 'ships' | 'garrisons'>;
-
 /** What a player's faction and technologies add up to. */
 export const stats = (player: Player): Stats => statsOf(player);
 
@@ -405,23 +425,107 @@ export const isIslandAt = (map: GameMap, hex: Hex): boolean =>
 export const garrisonAt = (board: Pick<Board, 'garrisons'>, hex: Hex): Garrison | undefined =>
   board.garrisons.find((g) => sameHex(g.hex, hex));
 
-/**
- * Who holds an island: its garrison, unless a ship of someone else blockades it; or, with no garrison, whoever has
- * ships there alone. Null if nobody does.
- */
-export function holderOf(board: Terrain, hex: Hex): PlayerId | null {
-  if (!isIslandAt(board.map, hex)) return null;
-  const owners = new Set(board.ships.filter((s) => sameHex(s.hex, hex)).map((s) => s.owner));
-  const garrison = garrisonAt(board, hex);
-  if (garrison) return [...owners].some((o) => o !== garrison.owner) ? null : garrison.owner;
-  return owners.size === 1 ? [...owners][0]! : null;
+export const claimAt = (board: Pick<Board, 'claims'>, hex: Hex): Claim | undefined =>
+  board.claims.find((c) => sameHex(c.hex, hex));
+
+/** Who holds an island: the player who claimed it, or the Deep where the Drowned stand. Null if nobody does. */
+export function holderOf(board: Pick<Board, 'claims' | 'garrisons'>, hex: Hex): PlayerId | null {
+  return claimAt(board, hex)?.owner ?? garrisonAt(board, hex)?.owner ?? null;
 }
 
-/** Islands `player` holds: each pays at the end of the year. */
-export function islandsHeld(board: Terrain, player: PlayerId): Hex[] {
-  const candidates = [...board.ships.filter((s) => s.owner === player).map((s) => s.hex), ...board.garrisons.filter((g) => g.owner === player).map((g) => g.hex)];
-  const unique = [...new Map(candidates.map((h) => [hexKey(h), h])).values()];
-  return unique.filter((hex) => holderOf(board, hex) === player);
+/** Islands `player` has claimed. */
+export const islandsHeld = (board: Pick<Board, 'claims'>, player: PlayerId): Hex[] =>
+  board.claims.filter((c) => c.owner === player).map((c) => c.hex);
+
+/** Islands `player` has claimed and not yet spent this year. */
+export const readyIslands = (board: Pick<Board, 'claims'>, player: PlayerId): Hex[] =>
+  board.claims.filter((c) => c.owner === player && !c.spent).map((c) => c.hex);
+
+/** What an island is worth to `player`, with their technologies. */
+export function islandWorth(game: Pick<Game, 'map' | 'players'>, player: PlayerId, hex: Hex): Worth {
+  const tile = game.map.tiles.find((t) => sameHex(t.hex, hex));
+  const base = tile ? worthOf(tile) : { coin: 0, mana: 0 };
+  const bonus = stats(game.players[player]!).islandBonus;
+  return { coin: base.coin + bonus, mana: base.mana + bonus };
+}
+
+/** Coins and mana `player` could still spend this year: their purse and their ready islands. */
+export function funds(game: Game, player: PlayerId, currency: Currency): number {
+  const islands = readyIslands(game, player).reduce((n, hex) => n + islandWorth(game, player, hex)[currency], 0);
+  return game.players[player]!.coins + islands;
+}
+
+/**
+ * Why spending `exhaust` and the purse cannot pay `cost`, or null if it can. Every island spent must be ready, the
+ * player's, worth something, and needed: no island may be spent where the others already cover the cost.
+ */
+export function paymentProblem(game: Game, player: PlayerId, exhaust: readonly Hex[], cost: number, currency: Currency): string | null {
+  const ready = readyIslands(game, player);
+  if (new Set(exhaust.map(hexKey)).size !== exhaust.length) return 'An island can only be spent once.';
+  if (!exhaust.every((h) => includesHex(ready, h))) return 'Only your own islands, not yet spent this year, can pay.';
+  const values = exhaust.map((h) => islandWorth(game, player, h)[currency]);
+  if (values.some((v) => v <= 0)) return `That island is worth no ${currency}.`;
+  const sum = values.reduce((n, v) => n + v, 0);
+  if (values.length > 0 && sum - Math.min(...values) >= cost) return 'One of those islands is not needed.';
+  const owed = Math.max(0, cost - sum);
+  const purse = game.players[player]!.coins;
+  if (owed > purse) return `That leaves ${owed} ${owed === 1 ? 'coin' : 'coins'} to pay, and you have ${purse}.`;
+  return null;
+}
+
+/**
+ * The best way for `player` to pay `cost`, or null if they cannot: islands before the purse, since islands come back
+ * each year and coins do not; then as little wasted as can be, and the fewest islands of the other kind given up.
+ */
+export function payment(game: Game, player: PlayerId, cost: number, currency: Currency): Payment | null {
+  const other: Currency = currency === 'coin' ? 'mana' : 'coin';
+  const islands = readyIslands(game, player)
+    .map((hex) => ({ hex, worth: islandWorth(game, player, hex) }))
+    .filter((i) => i.worth[currency] > 0)
+    .sort((a, b) => b.worth[currency] - a.worth[currency] || a.worth[other] - b.worth[other])
+    .slice(0, 12);
+  const purse = game.players[player]!.coins;
+  let best: { exhaust: Hex[]; coins: number; score: number[] } | null = null;
+  for (let mask = 0; mask < 1 << islands.length; mask++) {
+    const picked = islands.filter((_, i) => mask & (1 << i));
+    const values = picked.map((i) => i.worth[currency]);
+    const sum = values.reduce((n, v) => n + v, 0);
+    if (picked.length > 0 && sum - Math.min(...values) >= cost) continue;
+    const coins = Math.max(0, cost - sum);
+    if (coins > purse) continue;
+    const score = [coins, Math.max(0, sum - cost), picked.reduce((n, i) => n + i.worth[other], 0), picked.length];
+    if (!best || lessThan(score, best.score)) best = { exhaust: picked.map((i) => i.hex), coins, score };
+  }
+  return best && { exhaust: best.exhaust, coins: best.coins };
+}
+
+/** Compares two lists of numbers, the first difference deciding. */
+function lessThan(a: readonly number[], b: readonly number[]): boolean {
+  const i = a.findIndex((v, j) => v !== b[j]);
+  return i >= 0 && a[i]! < b[i]!;
+}
+
+/** What `ships` new ships and `troops` new troops cost a player. */
+export function buildCost(player: Player, ships: number, troops: number): number {
+  const s = stats(player);
+  return ships * s.buildCost + Math.ceil(troops / s.recruit);
+}
+
+/** How many troops could go aboard at a port, with `ships` new ships built there. */
+export function troopRoom(game: Game, at: Hex, ships: number, player: PlayerId = game.active): number {
+  const hold = stats(game.players[player]!).hold;
+  return shipsAt(game, at, player).reduce((n, s) => n + hold - s.troops, 0) + ships * hold;
+}
+
+/** Why the active player cannot build `ships` ships and `troops` troops at `at` now, leaving payment aside; or null. */
+export function buildProblem(game: Game, at: Hex, ships: number, troops: number): string | null {
+  const player = canSpend(game);
+  if (!player) return 'You cannot build now.';
+  if (!includesHex(portsOf(game, player.id), at)) return 'You can only build in a port of your own.';
+  if (![ships, troops].every((n) => Number.isInteger(n) && n >= 0) || ships + troops === 0) return 'Build at least one ship or troop.';
+  if (ships > roomAt(game, at)) return `Only ${player.tokens.fleet} ships fit on one tile.`;
+  if (troops > troopRoom(game, at, ships)) return 'There is no room aboard for that many troops.';
+  return null;
 }
 
 /** Horrors on or next to a tile where `player` has a ship: a bounty pays for each, up to BOUNTY_CAP. */
@@ -494,22 +598,20 @@ export function routes(game: Game, by: 'move' | 'faction'): Route[] {
     );
 }
 
-/** Ports where the active player could build a ship now. */
+/** Whether the active player could build and pay for `ships` ships and `troops` troops at `at` now. */
+export const canBuild = (game: Game, at: Hex, ships: number, troops: number): boolean =>
+  buildProblem(game, at, ships, troops) === null &&
+  payment(game, game.active, buildCost(game.players[game.active]!, ships, troops), 'coin') !== null;
+
+/** Ports where the active player could build something now: a ship, or a troop aboard a ship already there. */
 export function buildSites(game: Game): Hex[] {
   const player = canSpend(game);
-  if (!player || player.coins < stats(player).buildCost) return [];
-  return portsOf(game, player.id).filter((hex) => roomAt(game, hex) > 0);
+  if (!player) return [];
+  return portsOf(game, player.id).filter((hex) => canBuild(game, hex, 1, 0) || canBuild(game, hex, 0, 1));
 }
 
 /** How many more troops a ship could take aboard. */
 export const roomAboard = (game: Game, ship: Ship): number => stats(game.players[ship.owner]!).hold - ship.troops;
-
-/** Ports where the active player could recruit troops now: a ship of theirs with room is there. */
-export function recruitSites(game: Game): Hex[] {
-  const player = canSpend(game);
-  if (!player || player.coins < RECRUIT_COST) return [];
-  return portsOf(game, player.id).filter((hex) => shipsAt(game, hex, player.id).some((s) => roomAboard(game, s) > 0));
-}
 
 /** Islands where the active player could land troops now: their ships there carry some, and no rival ship is there. */
 export function landSites(game: Game): Hex[] {
@@ -684,7 +786,7 @@ export function isLegal(game: Game, action: Action): boolean {
     if (action.type === 'done') return true;
     if (action.type !== 'buy') return false;
     const card = game.market.find((c) => c.id === action.cardId);
-    return !!card && CARDS[card.kind].cost <= player.coins;
+    return !!card && Array.isArray(action.exhaust) && paymentProblem(game, player.id, action.exhaust, CARDS[card.kind].cost, 'mana') === null;
   }
   switch (action.type) {
     case 'move': {
@@ -711,10 +813,11 @@ export function isLegal(game: Game, action: Action): boolean {
       }
       return recallable(game).some((c) => c.id === action.pickId);
     }
-    case 'build':
-      return includesHex(buildSites(game), action.at);
-    case 'recruit':
-      return includesHex(recruitSites(game), action.at);
+    case 'build': {
+      const { at, ships, troops, exhaust } = action;
+      if (buildProblem(game, at, ships, troops) !== null || !Array.isArray(exhaust)) return false;
+      return paymentProblem(game, player.id, exhaust, buildCost(player, ships, troops), 'coin') === null;
+    }
     case 'land':
       return includesHex(landSites(game), action.at);
     case 'embark':
@@ -792,13 +895,12 @@ export function applyAction(before: Game, action: Action): Game {
       }));
     }
     case 'build': {
-      const cost = stats(game.players[me]!).buildCost;
-      const paid = updatePlayer(game, me, (p) => ({ ...spend(p), coins: p.coins - cost }));
-      return arrive(launch(paid, me, action.at), action.at, true);
-    }
-    case 'recruit': {
-      const paid = updatePlayer(game, me, (p) => ({ ...spend(p), coins: p.coins - RECRUIT_COST }));
-      return endTurn(board(paid, me, shipsAt(paid, action.at, me), stats(paid.players[me]!).recruit));
+      const { at, ships, troops, exhaust } = action;
+      const cost = buildCost(game.players[me]!, ships, troops);
+      let built = pay(updatePlayer(game, me, spend), me, exhaust, cost, 'coin');
+      for (let i = 0; i < ships; i++) built = launch(built, me, at);
+      built = board(built, me, shipsAt(built, at, me), troops);
+      return arrive(built, at, true);
     }
     case 'land':
       return land(updatePlayer(game, me, spend), action.at);
@@ -820,7 +922,7 @@ export function applyAction(before: Game, action: Action): Game {
     case 'pass':
       return endTurn(updatePlayer(game, me, (p) => ({ ...p, passed: true })));
     case 'buy':
-      return buy(game, action.cardId);
+      return buy(game, action.cardId, action.exhaust);
     case 'study':
       return study(game, action.techId);
     case 'done':
@@ -867,6 +969,21 @@ function setGarrison(game: Game, hex: Hex, owner: PlayerId, count: number): Game
   return { ...game, garrisons: count > 0 ? [...others, { owner, hex, count }] : others };
 }
 
+/** Spends islands for `currency`, and the purse for whatever they leave owing. */
+function pay(game: Game, player: PlayerId, exhaust: readonly Hex[], cost: number, currency: Currency): Game {
+  const sum = exhaust.reduce((n, h) => n + islandWorth(game, player, h)[currency], 0);
+  const spent: Game = { ...game, claims: game.claims.map((c) => (includesHex(exhaust, c.hex) ? { ...c, spent: true } : c)) };
+  return updatePlayer(spent, player, (p) => ({ ...p, coins: p.coins - Math.max(0, cost - sum) }));
+}
+
+/** An island changes hands: a new holder gets it ready to spend. The Deep takes it from whoever had it. */
+function claim(game: Game, hex: Hex, owner: PlayerId): Game {
+  const old = claimAt(game, hex);
+  if (old?.owner === owner) return game;
+  const others = game.claims.filter((c) => !sameHex(c.hex, hex));
+  return { ...game, claims: owner === DEEP ? others : [...others, { owner, hex, spent: false }] };
+}
+
 /** Coins for a player. The Deep keeps none. */
 const gain = (game: Game, player: PlayerId, amount: number): Game =>
   amount === 0 || player === DEEP ? game : updatePlayer(game, player, (p) => ({ ...p, coins: p.coins + amount }));
@@ -897,7 +1014,7 @@ function land(game: Game, hex: Hex): Game {
   const count = totalTroops(game, hex, me);
   const emptied: Game = { ...game, ships: game.ships.map((s) => (s.owner === me && sameHex(s.hex, hex) ? { ...s, troops: 0 } : s)) };
   const held = garrisonAt(emptied, hex);
-  if (!held || held.owner === me) return endTurn(setGarrison(emptied, hex, me, count + (held?.count ?? 0)));
+  if (!held || held.owner === me) return endTurn(claim(setGarrison(emptied, hex, me, count + (held?.count ?? 0)), hex, me));
   return openStandoff(emptied, hex, [me, held.owner], 'end', { owner: me, count });
 }
 
@@ -1077,6 +1194,8 @@ function settle(game: Game): Game {
     const left = (owner: PlayerId) => units.filter((u) => u.owner === owner && !sunk.has(u.id)).length;
     const attackers = left(landing.owner);
     after = attackers > 0 ? setGarrison(after, hex, landing.owner, attackers) : setGarrison(after, hex, defender!.owner, left(defender!.owner));
+    // Whoever is left standing on the beach holds the island.
+    after = claim(after, hex, attackers > 0 ? landing.owner : defender!.owner);
     // With the Drowned gone, the ships offshore burn the shrine they guarded.
     after = raze(after, hex);
   } else {
@@ -1105,6 +1224,7 @@ function cull(game: Game): Game {
     ...game,
     players,
     garrisons: game.garrisons.filter((g) => !gone.has(g.owner)),
+    claims: game.claims.filter((c) => !gone.has(c.owner)),
     shopping: game.shopping.filter((id) => !gone.has(id)),
   };
   return players.some((p) => p.controller === 'human' && p.out) ? { ...next, result: { winner: null, by: 'sinking' } } : next;
@@ -1165,17 +1285,16 @@ function deepGoOn(before: Game): Game {
 }
 
 /**
- * Islands pay, and every face-up ward the player meets is sealed. Five wards win. The year after the Sleeper woke is
+ * Every face-up ward the player meets is sealed. Five wards win. The year after the Sleeper woke is
  * the last: if it still lives, the game is lost. Otherwise wards out of time break, the Sleeper takes its turn, the sea
  * tells the player a tale, unplayed cards are discarded, a new ward is turned, and the market opens.
  */
 function endYear(game: Game): Game {
   const hero = game.players[0]!;
-  const income = hero.out ? 0 : islandsHeld(game, hero.id).length * stats(hero).islandPay;
   const open = game.revealed.filter((id) => !hero.scored.includes(id) && !game.broken.includes(id));
   const sealed = hero.out ? [] : open.filter((id) => OBJECTIVES[id].isMet(game, hero.id));
-  let next = updatePlayer(game, hero.id, (p) => ({ ...p, coins: p.coins + income, scored: [...p.scored, ...sealed] }));
-  const report = { year: game.year, income, sealed };
+  let next = updatePlayer(game, hero.id, (p) => ({ ...p, scored: [...p.scored, ...sealed] }));
+  const report = { year: game.year, sealed };
   const last = { broken: [], revealed: null, event: null, mythos: null };
   if (victoryPoints(next.players[0]!) >= WIN_POINTS) return { ...next, result: { winner: hero.id, by: 'wards' }, yearEnd: { ...report, ...last } };
   if (game.deep.awake) return { ...next, result: { winner: null, by: 'awakened' }, yearEnd: { ...report, ...last } };
@@ -1270,7 +1389,7 @@ function launchAt(game: Game, hex: Hex): Game {
   return { ...game, ships: [...game.ships, horror(game.nextShipId, 'cultist', hex)], nextShipId: game.nextShipId + 1 };
 }
 
-/** Islands nobody has ships, troops or a port on. */
+/** Islands nobody has ships, troops or a port on. A claimed island with nobody on it is free for the taking. */
 const freeIslands = (game: Game): Hex[] =>
   game.map.tiles
     .filter((t) => ISLANDS.has(t.terrain))
@@ -1295,7 +1414,7 @@ function raiseShrine(game: Game): [Game, Hex | null] {
   const pool = drowned.length > 0 ? drowned : grounds.length > 0 ? grounds : free;
   const at = [...pool].sort((a, b) => reach(game, b) - reach(game, a))[0];
   if (!at) return [game, null];
-  return [{ ...game, ports: [...game.ports, { owner: DEEP, hex: at }] }, at];
+  return [claim({ ...game, ports: [...game.ports, { owner: DEEP, hex: at }] }, at, DEEP), at];
 }
 
 /** Grows every Drowned garrison by one. */
@@ -1337,7 +1456,8 @@ function fulfil(game: Game, omen: OmenId): [Game, string] {
       if (omen === 'bones' && has) return [breed(game), 'Every band of the Drowned grows by one.'];
       const at = [...freeIslands(game)].sort((a, b) => reach(game, a) - reach(game, b))[0];
       if (!at) return [breed(game), 'There is no free island left, so the Drowned already ashore grow by one.'];
-      return [setGarrison(game, at, DEEP, 2), `Two of the Drowned come ashore on ${nameOf(game, at)}.`];
+      const lost = claimAt(game, at)?.owner === hero.id ? ' It was yours, and nobody was there to hold it.' : '';
+      return [claim(setGarrison(game, at, DEEP, 2), at, DEEP), `Two of the Drowned come ashore on ${nameOf(game, at)}.${lost}`];
     }
     case 'shrine': {
       const [next, at] = raiseShrine(game);
@@ -1451,13 +1571,10 @@ function sinkOldest(game: Game): Game {
   return next;
 }
 
-function buy(game: Game, cardId: number): Game {
+function buy(game: Game, cardId: number, exhaust: readonly Hex[]): Game {
   const card = game.market.find((c) => c.id === cardId)!;
-  const bought = updatePlayer(restock(game, cardId), game.active, (p) => ({
-    ...p,
-    coins: p.coins - CARDS[card.kind].cost,
-    discard: [...p.discard, card],
-  }));
+  const paid = pay(game, game.active, exhaust, CARDS[card.kind].cost, 'mana');
+  const bought = updatePlayer(restock(paid, cardId), game.active, (p) => ({ ...p, discard: [...p.discard, card] }));
   return nextShopper({ ...bought, turn: bought.turn + 1 });
 }
 
@@ -1492,6 +1609,8 @@ function nextShopper(game: Game): Game {
     shopping: [],
     active: 0,
     deep: { ...game.deep, stirrings: stirringsFor(game.deep.doom), queue: [], deeds: [] },
+    // Spent islands are ready again.
+    claims: game.claims.map((c) => (c.spent ? { ...c, spent: false } : c)),
   };
   for (const p of game.players) {
     if (p.out) continue;

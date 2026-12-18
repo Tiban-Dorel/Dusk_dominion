@@ -53,7 +53,7 @@
 {#if canBuild}
   <button class="row" onclick={onbuild}>
     <svg viewBox="-50 -42 100 84" aria-hidden="true">{@html drawPort(faction)}</svg>
-    <span>Build a new ship<small><span class="num">2</span> coins</small></span>
+    <span>Build here<small>Ships and troops, paid for with your islands</small></span>
   </button>
   <p>Or bring ships home:</p>
 {:else}

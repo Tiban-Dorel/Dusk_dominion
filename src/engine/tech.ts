@@ -40,12 +40,12 @@ export const TECHS: Record<TechId, Tech> = {
   winds: tech('winds', 'Trade Winds', 'helm', 1, null, 'One more action token every year.'),
   charts: tech('charts', 'Deep Charts', 'helm', 2, 'winds', 'Two more ships fit on one tile.'),
   compass: tech('compass', 'Wisp Compass', 'helm', 3, 'charts', 'Your ships sail up to two tiles for one token.'),
-  marines: tech('marines', 'Marines', 'hull', 1, null, 'Each ship carries two more troops, and recruiting raises three.'),
+  marines: tech('marines', 'Marines', 'hull', 1, null, 'Each ship carries two more troops, and a coin raises three troops instead of two.'),
   carronades: tech('carronades', 'Carronades', 'hull', 2, 'marines', 'At sea, your dice hit two lower.'),
   citadels: tech('citadels', 'Citadels', 'hull', 3, 'carronades', 'Your troops hit two lower, and no port of yours can be razed while a garrison of yours is on or next to it.'),
   ledgers: tech('ledgers', 'Ledgers', 'hold', 1, null, 'Draw one more card every year.'),
   shipyards: tech('shipyards', 'Shipyards', 'hold', 2, 'ledgers', 'Building a ship costs no coins.'),
-  guild: tech('guild', 'Guild Charter', 'hold', 3, 'shipyards', 'Every island you hold pays two coins a year.'),
+  guild: tech('guild', 'Guild Charter', 'hold', 3, 'shipyards', 'Every island you hold is worth one more coin and one more mana.'),
 };
 
 export const TECH_IDS = Object.keys(TECHS) as TechId[];

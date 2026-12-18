@@ -1,8 +1,9 @@
 import { DEEP, singers } from './deep';
-import type { Garrison, Player, PlayerId, Port, Ship } from './game';
+import type { Claim, Garrison, Player, PlayerId, Port, Ship } from './game';
 import { CENTER, hexDistance, hexKey } from './hex';
 import type { Terrain } from './map';
-import { ISLANDS, type GameMap } from './map';
+import { ISLANDS, worthOf, type GameMap } from './map';
+import { statsOf } from './stats';
 
 export type ObjectiveId =
   | 'center' | 'landless' | 'rim' | 'together' | 'armada' | 'conquest' | 'purge'
@@ -15,6 +16,7 @@ export interface Board {
   readonly ships: readonly Ship[];
   readonly garrisons: readonly Garrison[];
   readonly ports: readonly Port[];
+  readonly claims: readonly Claim[];
 }
 
 /**
@@ -32,20 +34,20 @@ export interface Objective {
 const fleetOf = (board: Board, player: PlayerId) => board.ships.filter((s) => s.owner === player);
 const terrainAt = (board: Board, ship: Ship) => board.map.tiles.find((t) => hexKey(t.hex) === hexKey(ship.hex))?.terrain;
 const onTerrain = (board: Board, player: PlayerId, terrain: Terrain) => fleetOf(board, player).some((s) => terrainAt(board, s) === terrain);
-/** Islands held: by a garrison no other ship blockades, or by ships alone. Kept here so objectives need no game rules. */
-function islandCount(board: Board, player: PlayerId): number {
-  const keys = new Set<string>();
-  for (const t of board.map.tiles) {
-    if (!ISLANDS.has(t.terrain)) continue;
-    const key = hexKey(t.hex);
-    const owners = new Set(board.ships.filter((s) => hexKey(s.hex) === key).map((s) => s.owner));
-    const garrison = board.garrisons.find((g) => hexKey(g.hex) === key);
-    const holder = garrison
-      ? [...owners].some((o) => o !== garrison.owner) ? null : garrison.owner
-      : owners.size === 1 ? [...owners][0] : null;
-    if (holder === player) keys.add(key);
-  }
-  return keys.size;
+/** Islands claimed. Kept here so objectives need no game rules. */
+const islandCount = (board: Board, player: PlayerId): number => board.claims.filter((c) => c.owner === player).length;
+
+/** Coins a player could spend now: the purse, and the coins their unspent islands are worth. */
+function coinsInHand(board: Board, player: PlayerId): number {
+  const p = board.players[player];
+  if (!p) return 0;
+  const bonus = statsOf(p).islandBonus;
+  return board.claims
+    .filter((c) => c.owner === player && !c.spent)
+    .reduce((n, c) => {
+      const tile = board.map.tiles.find((t) => hexKey(t.hex) === hexKey(c.hex));
+      return n + (tile ? worthOf(tile).coin + bonus : 0);
+    }, p.coins);
 }
 
 export const OBJECTIVES: Record<ObjectiveId, Objective> = {
@@ -103,8 +105,8 @@ export const OBJECTIVES: Record<ObjectiveId, Objective> = {
   hoard: {
     id: 'hoard',
     name: 'Dragon’s Hoard',
-    text: 'Have ten coins.',
-    isMet: (board, player) => (board.players[player]?.coins ?? 0) >= 10,
+    text: 'Have ten coins to spend: in your purse, and in islands not yet spent this year.',
+    isMet: (board, player) => coinsInHand(board, player) >= 10,
   },
   scholar: {
     id: 'scholar',

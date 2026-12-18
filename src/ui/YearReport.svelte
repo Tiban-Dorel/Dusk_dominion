@@ -3,7 +3,6 @@
   import type { YearEnd } from '../engine/game';
   import { OBJECTIVES } from '../engine/objectives';
   import { BROKEN_WARD_ICON, doomEye, WARD_ICON } from '../render/deep';
-  import { COIN_ICON } from '../render/icons';
 
   interface Props {
     report: YearEnd;
@@ -19,17 +18,9 @@
 </script>
 
 <h2>The end of year <span class="num">{report.year}</span></h2>
-<p>Islands pay their dues, and every ward you meet is sealed.</p>
+<p>Every ward you meet is sealed. Islands spent this year are ready again once the market closes.</p>
 
 <ul>
-  <li>
-    <svg viewBox="0 0 48 48" aria-hidden="true">{@html COIN_ICON}</svg>
-    {#if report.income > 0}
-      <span><span class="num">+{report.income}</span> {report.income === 1 ? 'coin' : 'coins'} from islands</span>
-    {:else}
-      <span class="dim">No islands held</span>
-    {/if}
-  </li>
   {#each report.sealed as id (id)}
     <li class="sealed">
       <svg viewBox="0 0 48 48" aria-hidden="true">{@html WARD_ICON}</svg>

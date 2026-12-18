@@ -2,9 +2,9 @@ import { CARDS, type Card, type CardKind } from './cards';
 import { DEEP, DOOM_MAX, HORRORS, isWater, singers, SINGING_GROUNDS } from './deep';
 import { FACTIONS, type FactionId } from './factions';
 import {
-  buildSites, cardPicks, cardRoutes, cardTargets, garrisonAt, islandsHeld, landSites, recallable, recruitSites,
-  refitSites, roomAt, routes, stats, studyProblem, toAct,
-  type Action, type Game, type Garrison, type PlayerId, type Port, type Ship,
+  buildCost, buildSites, canBuild, cardPicks, cardRoutes, cardTargets, garrisonAt, islandsHeld, islandWorth, landSites,
+  payment, readyIslands, recallable, refitSites, roomAt, routes, stats, studyProblem, toAct, troopRoom,
+  type Action, type Claim, type Game, type Garrison, type PlayerId, type Port, type Ship,
 } from './game';
 import { CENTER, hexDistance, hexKey, type Hex } from './hex';
 import { ISLANDS } from './map';
@@ -36,6 +36,7 @@ export function targetOf(game: Game, player: PlayerId): ObjectiveId | null {
 interface Outlook {
   readonly ships: readonly Ship[];
   readonly garrisons: readonly Garrison[];
+  readonly claims: readonly Claim[];
   readonly coins: number;
   /** Worth that the board does not show, such as a good card back in hand. */
   readonly bonus?: number;
@@ -44,8 +45,10 @@ interface Outlook {
 const WEIGHT = {
   /** Per step closer to the objective. */
   objective: 10,
-  /** Per island held, since each pays every year. */
-  island: 2.2,
+  /** Per point of coin and mana an island held is worth, since it can be spent every year. */
+  island: 1.1,
+  /** Per point of worth spent from its islands this year. */
+  spent: 0.6,
   coin: 1.2,
   ship: 3,
   /** Per troop, aboard or ashore. */
@@ -82,7 +85,7 @@ export function chooseAction(game: Game): Action {
   if (game.phase === 'market') return chooseMarket(game, me, rng.next());
   const target = targetOf(game, me);
   const player = game.players[me]!;
-  const now: Outlook = { ships: game.ships, garrisons: game.garrisons, coins: player.coins };
+  const now: Outlook = { ships: game.ships, garrisons: game.garrisons, claims: game.claims, coins: player.coins };
   const worth = (outlook: Outlook) => value(game, me, target, outlook);
 
   // Lore is spent the moment there is enough of it.
@@ -131,22 +134,27 @@ export function chooseAction(game: Game): Action {
     options.push({ action: { type: 'faction', pickId: recall.id }, outlook: { ...now, bonus: CARDS[recall.kind].cost * 0.6 } });
   }
 
-  const cost = stats(player).buildCost;
+  // A ship, a coin's worth of troops, or both; spending islands counts against it, since they buy cards too.
+  const { recruit, hold } = stats(player);
   for (const at of buildSites(game)) {
-    const ship: Ship = { id: game.nextShipId, owner: me, hex: at, troops: 0, plated: false };
-    options.push({ action: { type: 'build', at }, outlook: { ...now, ships: [...game.ships, ship], coins: now.coins - cost } });
-  }
-
-  for (const at of recruitSites(game)) {
-    let left = stats(player).recruit;
-    const hold = stats(player).hold;
-    const ships = game.ships.map((s) => {
-      if (s.owner !== me || hexKey(s.hex) !== hexKey(at) || left <= 0) return s;
-      const take = Math.min(left, hold - s.troops);
-      left -= take;
-      return { ...s, troops: s.troops + take };
-    });
-    options.push({ action: { type: 'recruit', at }, outlook: { ...now, ships, coins: now.coins - 1 } });
+    const combos: [number, number][] = [[1, 0], [0, Math.min(recruit, troopRoom(game, at, 0))], [1, Math.min(recruit, troopRoom(game, at, 1))]];
+    for (const [ships, troops] of combos) {
+      if (ships + troops === 0 || !canBuild(game, at, ships, troops)) continue;
+      const paid = payment(game, me, buildCost(player, ships, troops), 'coin')!;
+      const fleet: Ship[] = [...game.ships, ...Array.from({ length: ships }, (_, i) => ({ id: game.nextShipId + i, owner: me, hex: at, troops: 0, plated: false }))];
+      let left = troops;
+      const boarded = fleet.map((s) => {
+        if (s.owner !== me || hexKey(s.hex) !== hexKey(at) || left <= 0) return s;
+        const take = Math.min(left, hold - s.troops);
+        left -= take;
+        return { ...s, troops: s.troops + take };
+      });
+      const lost = paid.exhaust.reduce((n, h) => n + islandWorth(game, me, h).mana, 0);
+      options.push({
+        action: { type: 'build', at, ships, troops, exhaust: paid.exhaust },
+        outlook: { ...now, ships: boarded, coins: now.coins - paid.coins, bonus: -WEIGHT.spent * lost },
+      });
+    }
   }
 
   for (const at of landSites(game)) {
@@ -154,11 +162,14 @@ export function chooseAction(game: Game): Action {
     const held = garrisonAt(game, at);
     const ships = game.ships.map((s) => (s.owner === me && hexKey(s.hex) === hexKey(at) ? { ...s, troops: 0 } : s));
     const others = game.garrisons.filter((g) => hexKey(g.hex) !== hexKey(at));
+    const claims = game.claims.some((c) => c.owner === me && hexKey(c.hex) === hexKey(at))
+      ? game.claims
+      : [...game.claims.filter((c) => hexKey(c.hex) !== hexKey(at)), { owner: me, hex: at, spent: false }];
     if (!held || held.owner === me) {
-      options.push({ action: { type: 'land', at }, outlook: { ...now, ships, garrisons: [...others, { owner: me, hex: at, count: count + (held?.count ?? 0) }] } });
+      options.push({ action: { type: 'land', at }, outlook: { ...now, ships, claims, garrisons: [...others, { owner: me, hex: at, count: count + (held?.count ?? 0) }] } });
     } else if (count >= held.count + 2) {
       // An assault it expects to win, with a few troops to spare.
-      options.push({ action: { type: 'land', at }, outlook: { ...now, ships, garrisons: [...others, { owner: me, hex: at, count: count - held.count }] } });
+      options.push({ action: { type: 'land', at }, outlook: { ...now, ships, claims, garrisons: [...others, { owner: me, hex: at, count: count - held.count }] } });
     }
   }
 
@@ -253,13 +264,18 @@ const TECH_ORDER: Record<FactionId, readonly TechId[]> = {
 };
 
 /**
- * Buys the card it wants most among those it can afford, keeping enough to
- * build while its fleet is small. Lore is rare, so it reaches for lore cards while its tree is unfinished.
+ * Buys the card it wants most among those it can afford, keeping enough coins to build while its fleet is small and its
+ * islands cannot pay for a ship. Lore is rare, so it reaches for lore cards while its tree is unfinished.
  */
 function chooseMarket(game: Game, me: PlayerId, luck: number): Action {
   const player = game.players[me]!;
   const fleet = game.ships.filter((s) => s.owner === me).length;
-  const budget = player.coins - (fleet < 3 ? stats(player).buildCost : 0);
+  const islandCoins = islandsHeld(game, me).reduce((n, h) => n + islandWorth(game, me, h).coin, 0);
+  const reserve = fleet < 3 ? Math.max(0, stats(player).buildCost - islandCoins) : 0;
+  const pays = (c: Card) => {
+    const paid = payment(game, me, CARDS[c.kind].cost, 'mana');
+    return paid && player.coins - paid.coins >= reserve ? paid : null;
+  };
   const learning = player.techs.length < TECH_IDS.length;
   const wanted = (c: Card) => {
     const info = CARDS[c.kind];
@@ -274,8 +290,8 @@ function chooseMarket(game: Game, me: PlayerId, luck: number): Action {
       luck * 0.5
     );
   };
-  const affordable = game.market.filter((c) => CARDS[c.kind].cost <= budget).sort((a, b) => wanted(b) - wanted(a));
-  return affordable[0] ? { type: 'buy', cardId: affordable[0].id } : { type: 'done' };
+  const affordable = game.market.filter((c) => pays(c)).sort((a, b) => wanted(b) - wanted(a));
+  return affordable[0] ? { type: 'buy', cardId: affordable[0].id, exhaust: pays(affordable[0])!.exhaust } : { type: 'done' };
 }
 
 /** Ports still standing on the outlook: one with another owner's ships on it and none of its owner's burns. */
@@ -315,7 +331,10 @@ function value(game: Game, me: PlayerId, target: ObjectiveId | null, outlook: Ou
   });
   const ports = standing(game, [...mine, ...deep], outlook.garrisons);
   const board = { map: game.map, ships: [...mine, ...deep], garrisons: outlook.garrisons, ports };
-  const held = islandsHeld(board, me);
+  const held = islandsHeld(outlook, me).reduce((n, h) => {
+    const worth = islandWorth(game, me, h);
+    return n + worth.coin + worth.mana;
+  }, 0);
   const troops = mine.reduce((n, s) => n + s.troops, 0) + outlook.garrisons.filter((g) => g.owner === me).reduce((n, g) => n + g.count, 0);
   const ownPorts = ports.filter((p) => p.owner === me);
   const exposed = ownPorts.filter(
@@ -329,8 +348,8 @@ function value(game: Game, me: PlayerId, target: ObjectiveId | null, outlook: Ou
     return near.some((k) => strength(k) >= ours);
   }).length;
   return (
-    -WEIGHT.objective * (target ? distanceTo(game, me, target, mine, outlook.garrisons, outlook.coins) : 0) +
-    WEIGHT.island * held.length * stats(game.players[me]!).islandPay +
+    -WEIGHT.objective * (target ? distanceTo(game, me, target, mine, outlook) : 0) +
+    WEIGHT.island * held +
     WEIGHT.coin * outlook.coins +
     WEIGHT.ship * mine.length +
     WEIGHT.troop * troops +
@@ -389,7 +408,8 @@ function fights(ships: readonly Ship[], me: PlayerId, ports: readonly Port[]): n
 }
 
 /** Roughly how many moves or builds stand between the fleet and the objective; 0 when it is met. */
-function distanceTo(game: Game, me: PlayerId, target: ObjectiveId, fleet: readonly Ship[], garrisons: readonly Garrison[], coins: number): number {
+function distanceTo(game: Game, me: PlayerId, target: ObjectiveId, fleet: readonly Ship[], outlook: Outlook): number {
+  const { garrisons, claims, coins } = outlook;
   const toCenter = (hex: Hex) => hexDistance(hex, CENTER);
   const island = (hex: Hex) => ISLANDS.has(game.map.tiles.find((t) => hexKey(t.hex) === hexKey(hex))?.terrain ?? 'sea');
   const mine = garrisons.filter((g) => g.owner === me);
@@ -421,12 +441,12 @@ function distanceTo(game: Game, me: PlayerId, target: ObjectiveId, fleet: readon
       return bands.length * 1.5 + trip;
     }
     case 'hoard':
-      return Math.max(0, 10 - coins) / 2;
+      return Math.max(0, 10 - coins - readyIslands({ claims }, me).reduce((n, h) => n + islandWorth(game, me, h).coin, 0)) / 2;
     case 'scholar':
       // Nothing at sea brings lore closer; the market does that.
       return Math.max(0, 2 - game.players[me]!.techs.length);
     case 'isles':
-      return Math.max(0, 4 - islandsHeld({ map: game.map, ships: fleet, garrisons }, me).length);
+      return Math.max(0, 4 - islandsHeld({ claims }, me).length);
     case 'harbours':
       return Math.max(0, 3 - game.ports.filter((p) => p.owner === me).length) * 2;
     case 'pilgrim': {
