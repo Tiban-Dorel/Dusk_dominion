@@ -6,7 +6,7 @@ import {
   type OldOneId, type OmenId,
 } from './deep';
 import {
-  applyAction, buildCost, buildProblem, captainsOf, garrisonAt, isLegal, newGame, portsOf, routes, toAct, type Game,
+  applyAction, buildCost, buildProblem, captainsOf, garrisonAt, isLegal, newGame, portsOf, routes, techLock, toAct, type Game,
   type PlayerId, type Ship,
 } from './game';
 import { CENTER, hexDistance, hexKey, hexNeighbors, type Hex } from './hex';
@@ -55,14 +55,16 @@ describe('hulls', () => {
     expect(buildCost({ ...p, techs: ['ledgers', 'shipyards', 'keels'] }, { frigate: 1, sloop: 1 }, 0)).toBe(2);
   });
 
-  it('open in a chain: frigates with Frigate Keels, then clippers with Clipper Lines', () => {
+  it('open with technologies: frigates with Frigate Keels, clippers with Clipper Lines', () => {
     const game = withShips(start, [0, port]);
     expect(buildProblem(game, port, { frigate: 1 }, 0)).toMatch(/Frigate Keels/);
     expect(buildProblem(game, port, { clipper: 1 }, 0)).toMatch(/Clipper Lines/);
     const keels = edit(game, { techs: ['keels'] });
     expect(buildProblem(keels, port, { frigate: 1 }, 0)).toBeNull();
-    expect(isLegal(edit(game, { lore: 4 }), { type: 'study', techId: 'lines' })).toBe(false);
-    expect(isLegal(edit(game, { lore: 2 }), { type: 'study', techId: 'keels' })).toBe(true);
+    // The Lantern Fleet has a footing in its own Clipper Lines, but none yet in the Leviathans' Frigate Keels.
+    expect(techLock(game, 0, 'lines')).toBeNull();
+    expect(techLock(game, 0, 'keels')).toMatch(/footing/);
+    expect(isLegal(edit(game, { mana: 20 }), { type: 'learn', techId: 'lines', exhaust: [] })).toBe(false);
     const built = applyAction(keels, { type: 'build', at: port, ships: { frigate: 1 }, troops: 0, exhaust: [] });
     expect(built.ships.at(-1)).toMatchObject({ hull: 'frigate', owner: 0 });
   });

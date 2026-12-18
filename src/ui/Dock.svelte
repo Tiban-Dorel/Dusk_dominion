@@ -1,14 +1,14 @@
 <script lang="ts">
   import type { Faction, Tokens } from '../engine/factions';
   import { FACTION_ART } from '../render/factions';
-  import { ACTION_TOKEN, COIN_ICON, FACTION_TOKEN, LORE_ICON } from '../render/icons';
+  import { ACTION_TOKEN, COIN_ICON, FACTION_TOKEN, MANA_ICON } from '../render/icons';
 
   interface Props {
     faction: Faction;
     tokens: Tokens;
     coins: number;
-    /** Lore for technologies; shown once there is some. */
-    lore: number;
+    /** Mana kept from cards, for the market; shown once there is some. */
+    mana: number;
     year: number;
     /** The token picked up, if any. */
     armed: 'move' | 'faction' | null;
@@ -21,14 +21,12 @@
     ontokendown: (token: 'move' | 'faction', e: PointerEvent) => void;
     ontokenclick: (token: 'move' | 'faction', e: MouseEvent) => void;
     onpass: () => void;
-    /** True when the lore in hand is enough to study something now. */
-    canStudy?: boolean;
     /** Opens the technologies. */
-    onlore?: () => void;
+    onmana?: () => void;
   }
   let {
-    faction, tokens, coins, lore, year, armed, factionActionUsed, ready, hasMoves, onfaction, ontokendown, ontokenclick, onpass,
-    canStudy = false, onlore,
+    faction, tokens, coins, mana, year, armed, factionActionUsed, ready, hasMoves, onfaction, ontokendown, ontokenclick, onpass,
+    onmana,
   }: Props = $props();
 
   let tokenButton: HTMLButtonElement;
@@ -111,18 +109,17 @@
     {#key coins}<span class="coins num">{coins}</span>{/key}
   </div>
 
-  {#if lore > 0}
+  {#if mana > 0}
     <button
-      class="purse lore-button"
-      class:ready={canStudy}
-      aria-label="Lore: {lore}.{canStudy ? ' Enough to study a technology.' : ''} Show technologies."
-      title={canStudy ? 'Enough lore to study: tap to open the technologies' : 'Lore, spent on technologies'}
-      onclick={onlore}
+      class="purse mana-button"
+      aria-label="Mana kept: {mana}, for cards and technologies in the market. Show technologies."
+      title="Mana kept from cards: it buys cards and technologies in the market"
+      onclick={onmana}
     >
       <span class="disc">
-        <svg viewBox="0 0 48 48" aria-hidden="true">{@html LORE_ICON}</svg>
+        <svg viewBox="0 0 48 48" aria-hidden="true">{@html MANA_ICON}</svg>
       </span>
-      {#key lore}<span class="coins lore num">{lore}</span>{/key}
+      {#key mana}<span class="coins mana num">{mana}</span>{/key}
     </button>
   {/if}
 
@@ -283,10 +280,10 @@
     width: 34px;
     height: 34px;
   }
-  .coins.lore {
-    color: #d9b8f0;
+  .coins.mana {
+    color: #9fe6ee;
   }
-  .lore-button {
+  .mana-button {
     padding: 2px 8px 2px 4px;
     border: 1px solid transparent;
     border-radius: 20px;
@@ -296,24 +293,10 @@
     cursor: pointer;
     touch-action: manipulation;
   }
-  .lore-button:hover,
-  .lore-button:focus-visible {
-    border-color: #d9b8f0;
+  .mana-button:hover,
+  .mana-button:focus-visible {
+    border-color: #9fe6ee;
     outline: none;
-  }
-  .lore-button.ready {
-    border-color: #d9b8f0;
-    animation: beckon 1.6s ease-in-out infinite;
-  }
-  @keyframes beckon {
-    50% {
-      box-shadow: 0 0 14px #c79be0aa;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .lore-button.ready {
-      animation: none;
-    }
   }
   .coins {
     color: #ffd77a;

@@ -1,4 +1,5 @@
 import { CENTER, hexDisc, hexDistance, hexKey, hexNeighbors, type Hex } from './hex';
+import { FACTION_IDS, type FactionId } from './factions';
 import { createRng, hashSeed } from './rng';
 
 export type Terrain =
@@ -49,6 +50,11 @@ export interface Tile {
   readonly coin?: number;
   /** Islands only: mana it pays toward cards when spent. */
   readonly mana?: number;
+  /**
+   * Some islands only: a relic of a faction lies there. Holding the island gives a footing in that faction's
+   * technologies, as if one of them were known.
+   */
+  readonly relic?: FactionId;
 }
 
 /** What an island is worth; a tile without values counts one of each. */
@@ -75,8 +81,9 @@ export const isRisen = (hex: Hex): boolean => hexDistance(hex, CENTER) > BASE_RA
 export function generateMap(seed: number, radius = BASE_RADIUS): GameMap {
   const hexes = hexDisc(radius);
   const tiles = layOut(hexes, [], createRng(seed));
-  // Worth is dealt from its own stream, so the same seed still lays out the same sea.
-  return { seed, radius, tiles: dealWorth(tiles, createRng(hashSeed(seed, 0x1517))) };
+  // Worth and relics are dealt from their own streams, so the same seed still lays out the same sea.
+  const worth = dealWorth(tiles, createRng(hashSeed(seed, 0x1517)));
+  return { seed, radius, tiles: dealRelics(worth, FACTION_IDS.length, createRng(hashSeed(seed, 0x2e11c))) };
 }
 
 /**
@@ -86,8 +93,10 @@ export function generateMap(seed: number, radius = BASE_RADIUS): GameMap {
 export function growMap(map: GameMap): GameMap {
   const radius = map.radius + 1;
   const ring = hexDisc(radius).filter((h) => hexDistance(h, CENTER) === radius);
-  const added = layOut(ring, map.tiles, createRng(hashSeed(map.seed, radius, 0x9e0)));
-  return { ...map, radius, tiles: [...map.tiles, ...dealWorth(added, createRng(hashSeed(map.seed, radius, 0x1517)))] };
+  const added = dealWorth(layOut(ring, map.tiles, createRng(hashSeed(map.seed, radius, 0x9e0))), createRng(hashSeed(map.seed, radius, 0x1517)));
+  const islands = added.filter((t) => ISLANDS.has(t.terrain)).length;
+  const relics = dealRelics(added, Math.round(islands / RELIC_EVERY), createRng(hashSeed(map.seed, radius, 0x2e11c)));
+  return { ...map, radius, tiles: [...map.tiles, ...relics] };
 }
 
 /** Terrain for `hexes`, a share of them features and the rest open sea, shuffled to clump as little as can be. */
@@ -116,6 +125,19 @@ const dealWorth = (tiles: readonly Tile[], deal: ReturnType<typeof createRng>): 
     const [coin, mana] = options[deal.int(0, options.length - 1)]!;
     return { ...t, coin, mana };
   });
+
+/** In the rings that rise later, about one island in this many carries a relic. */
+const RELIC_EVERY = 4;
+
+/** Relics on `count` of the islands among `tiles`, at random, the factions taking turns from a random first. */
+function dealRelics(tiles: readonly Tile[], count: number, deal: ReturnType<typeof createRng>): Tile[] {
+  const islands = deal.shuffle(tiles.filter((t) => ISLANDS.has(t.terrain)).map((t) => hexKey(t.hex))).slice(0, count);
+  const factions = deal.shuffle(FACTION_IDS);
+  return tiles.map((t): Tile => {
+    const i = islands.indexOf(hexKey(t.hex));
+    return i < 0 ? t : { ...t, relic: factions[i % factions.length]! };
+  });
+}
 
 /** Counts neighbouring pairs that share the same feature. */
 function countClumps(tiles: readonly Tile[]): number {

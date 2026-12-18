@@ -22,8 +22,12 @@ export interface Stats {
   readonly seaSharpen: number;
   /** The same, for the player's troops ashore. */
   readonly landSharpen: number;
-  /** Added to both the coin and the mana an island of the player's is worth. */
-  readonly islandBonus: number;
+  /** Added to the coins an island of the player's is worth. */
+  readonly coinBonus: number;
+  /** Added to the mana an island of the player's is worth. */
+  readonly manaBonus: number;
+  /** Mana taken off the price of every card in the market, which never falls below one. */
+  readonly cardDiscount: number;
   /** Tiles every move covers beyond what its hull reaches. */
   readonly reachBonus: number;
   /** Whether a garrison on or next to a port keeps it from being razed. */
@@ -46,7 +50,9 @@ export function statsOf(player: { readonly faction: FactionId; readonly techs: r
     recruit: has('marines') ? 3 : BASE_RECRUIT,
     seaSharpen: has('carronades') ? 2 : 0,
     landSharpen: has('citadels') ? 2 : 0,
-    islandBonus: has('guild') ? 1 : 0,
+    coinBonus: (has('tolls') ? 1 : 0) + (has('guild') ? 1 : 0),
+    manaBonus: has('guild') ? 1 : 0,
+    cardDiscount: has('scriptorium') ? 1 : 0,
     reachBonus: has('compass') ? 1 : 0,
     citadels: has('citadels'),
   };
@@ -60,6 +66,9 @@ export const holdOf = (stats: Stats, hull: HullId): number => HULLS[hull].hold +
 
 /** Tiles one move takes a ship of `hull`, for a player with these stats. */
 export const reachOf = (stats: Stats, hull: HullId): number => HULLS[hull].reach + stats.reachBonus;
+
+/** What a card or technology priced at `cost` costs a player with these stats. Nothing free is made dear. */
+export const cardCost = (stats: Stats, cost: number): number => (cost <= 0 ? cost : Math.max(1, cost - stats.cardDiscount));
 
 /** Whether a player knows how to build `hull`. */
 export const knowsHull = (player: { readonly techs: readonly TechId[] }, hull: HullId): boolean => {

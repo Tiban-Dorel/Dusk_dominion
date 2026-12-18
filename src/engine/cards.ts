@@ -13,7 +13,7 @@ import type { Rng } from './rng';
  */
 export type CardKind =
   // Starting deck
-  | 'charter' | 'conduct' | 'marque' | 'breeze' | 'current'
+  | 'charter' | 'candle' | 'conduct' | 'marque' | 'breeze' | 'current'
   // One per faction
   | 'wisp' | 'ledger' | 'logbook' | 'rivets'
   // The market
@@ -23,7 +23,7 @@ export type CardKind =
   | 'gate' | 'passage' | 'lamplighters'
   | 'tide' | 'index' | 'burn'
   | 'sheathing' | 'broadside' | 'boarding'
-  | 'harpoon' | 'elder' | 'bargain' | 'hymnal' | 'tear' | 'crew'
+  | 'harpoon' | 'elder' | 'bargain' | 'hymnal' | 'tear' | 'crew' | 'offering' | 'souls'
   // Rare: only a few are shuffled into each market
   | 'astrolabe' | 'atlas' | 'annals' | 'codex' | 'schematics' | 'pearl' | 'sunstone' | 'trident'
   // Only sold against one Great Old One
@@ -44,8 +44,8 @@ export interface TurnEffect {
   readonly interest?: number;
   /** Action tokens for the rest of the year. */
   readonly tokens?: number;
-  /** Lore, spent on technologies. */
-  readonly lore?: number;
+  /** Mana, kept until it is spent in the market on cards and technologies. */
+  readonly mana?: number;
   /** A bounty: coins for each horror on or next to a tile where the player has a ship, counting at most two. */
   readonly bounty?: number;
   /** Coins for each of the Old One's servants (Choir ship, ghost ship or Tidecaller) on or next to a tile where the player has a ship. */
@@ -108,6 +108,8 @@ const card = (info: CardInfo) => info;
 export const CARDS: Record<CardKind, CardInfo> = {
   charter: card({ kind: 'charter', name: 'Trade Charter', tag: 'Gain a coin', when: 'turn', cost: 0,
     text: 'A harbour master signs your papers. Gain one coin.', effect: { coins: 1 } }),
+  candle: card({ kind: 'candle', name: 'Sea Candle', tag: 'Gain a mana', when: 'turn', cost: 0,
+    text: 'A stub of grey wax that burns green, and something below the waves drinks the light. Gain a mana.', effect: { mana: 1 } }),
   conduct: card({ kind: 'conduct', name: 'Safe Conduct', tag: 'Battle: shield', when: 'battle', cost: 0,
     text: 'Play when a battle starts. The first hit against you is blocked.', edge: { shields: 1 } }),
   marque: card({ kind: 'marque', name: 'Letter of Marque', tag: 'Battle: extra die', when: 'battle', cost: 0,
@@ -131,9 +133,15 @@ export const CARDS: Record<CardKind, CardInfo> = {
     effect: { coins: 1, troopsInPort: 1 } }),
 
   // Coin: reef gold and buried treasure. The best of it is cursed.
-  tear: card({ kind: 'tear', name: 'Mermaid’s Tear', tag: 'Coin, lore, card', when: 'turn', cost: 2,
-    text: 'Caught in a glass vial before it touched the deck. It tastes of salt and of things she should not know. Gain a coin and a lore, and draw a card.',
-    effect: { coins: 1, lore: 1, draw: 1 } }),
+  offering: card({ kind: 'offering', name: 'Shell Offering', tag: 'Gain 2 mana', when: 'turn', cost: 2,
+    text: 'Pearls and pink shells left on the tideline at dusk. By morning they are gone, and something is grateful. Gain two mana.',
+    effect: { mana: 2 } }),
+  souls: card({ kind: 'souls', name: 'Jar of Souls', tag: '3 mana, a card', when: 'turn', cost: 4, affinity: 'archive',
+    text: 'Drowned sailors, bottled and labelled by the librarians. Uncork one and it whispers what it knew. Gain three mana, and draw a card.',
+    effect: { mana: 3, draw: 1 } }),
+  tear: card({ kind: 'tear', name: 'Mermaid’s Tear', tag: 'Coin, mana, card', when: 'turn', cost: 2,
+    text: 'Caught in a glass vial before it touched the deck. It tastes of salt and of things she should not know. Gain a coin and a mana, and draw a card.',
+    effect: { coins: 1, mana: 1, draw: 1 } }),
   seal: card({ kind: 'seal', name: 'Reef Gold', tag: '4 coins, a curse', when: 'turn', cost: 3,
     text: 'Pale, strange gold from the reef, worked by no hand you know. It spends well, but something always comes back with the change. Gain four coins, and put a Cursed Doubloon in your discard pile.',
     effect: { coins: 4, curse: 1 } }),
@@ -168,15 +176,15 @@ export const CARDS: Record<CardKind, CardInfo> = {
   lamplighters: card({ kind: 'lamplighters', name: 'Corpse Lights', tag: '2 actions, a card', when: 'turn', cost: 5, affinity: 'lantern',
     text: 'Green lights burn at every masthead, and the dead crew climb to work. Gain two action tokens for this year, and draw a card.',
     effect: { tokens: 2, draw: 1 } }),
-  hymnal: card({ kind: 'hymnal', name: 'Choir Hymnal', tag: 'Pact: 2 lore, 2 cards', when: 'turn', cost: 4, affinity: 'archive',
-    text: 'Taken from a drowned priest. Read it aloud and you will understand the Choir, and the Choir will hear you. Gain two lore and draw two cards. Doom rises by one.',
-    effect: { lore: 2, draw: 2, doom: 1 } }),
+  hymnal: card({ kind: 'hymnal', name: 'Choir Hymnal', tag: 'Pact: 2 mana, 2 cards', when: 'turn', cost: 4, affinity: 'archive',
+    text: 'Taken from a drowned priest. Read it aloud and you will understand the Choir, and the Choir will hear you. Gain two mana and draw two cards. Doom rises by one.',
+    effect: { mana: 2, draw: 2, doom: 1 } }),
   tide: card({ kind: 'tide', name: 'Tide’s Return', tag: 'Reshuffle, draw 3', when: 'turn', cost: 4, affinity: 'archive',
     text: 'The sea gives back everything it takes, eventually, and a little changed. Shuffle your discard pile into your deck, then draw three cards.',
     effect: { tide: true, draw: 3 } }),
   index: card({ kind: 'index', name: 'Sunken Index', tag: 'Take back, a coin', when: 'turn', cost: 3, affinity: 'archive',
-    text: 'Everything is catalogued, even the things you threw away. Take a card from your discard pile into your hand, and gain a coin.',
-    effect: { recall: true, coins: 1 } }),
+    text: 'Everything is catalogued, even the things you threw away. Take a card from your discard pile into your hand, and gain a mana.',
+    effect: { recall: true, mana: 1 } }),
   burn: card({ kind: 'burn', name: 'Burn the Logbook', tag: 'Burn, draw 2', when: 'turn', cost: 3, affinity: 'archive',
     text: 'Some pages are better forgotten. You may burn a card from your hand or your discard pile, taking it out of the game. Then draw two cards.',
     effect: { burn: 'any', draw: 2 } }),
@@ -229,19 +237,19 @@ export const CARDS: Record<CardKind, CardInfo> = {
     text: 'Something with too many arms fights on your side, for now. Play when a battle starts. All battle long, your dice hit on 6 or more, and you roll an extra die in the first throw.',
     edge: { sharpen: 2, extraDice: 1 } }),
 
-  // Rare: forbidden books and relics, full of lore.
-  astrolabe: card({ kind: 'astrolabe', name: 'Wrong Stars', tag: '2 lore, a card', when: 'turn', cost: 5, rare: true,
-    text: 'It measures stars that are not in our sky, and they are getting closer. Gain two lore and draw a card.', effect: { lore: 2, draw: 1 } }),
-  atlas: card({ kind: 'atlas', name: 'Sunken City Chart', tag: '2 lore, 2 actions', when: 'turn', cost: 6, rare: true, affinity: 'lantern',
-    text: 'Streets under the sea, with angles that are wrong. Gain two lore and two action tokens.', effect: { lore: 2, tokens: 2 } }),
-  annals: card({ kind: 'annals', name: 'The Marsh Ledger', tag: '2 lore, 3 coins', when: 'turn', cost: 6, rare: true, affinity: 'tithe',
-    text: 'A refinery’s accounts: gold in, fish out, and a column headed only “Tithe”. Gain two lore and three coins.', effect: { lore: 2, coins: 3 } }),
-  codex: card({ kind: 'codex', name: 'Drowned Codex', tag: '3 lore, burn', when: 'turn', cost: 6, rare: true, affinity: 'archive',
-    text: 'The book the librarians went down for, and came back up for changed. Gain three lore, and you may burn a card from your hand.', effect: { burn: 'hand', lore: 3 } }),
-  schematics: card({ kind: 'schematics', name: 'Hull Schematics', tag: '2 lore, 2 troops', when: 'turn', cost: 6, rare: true, affinity: 'leviathan',
-    text: 'How to build a hull around a heart that still beats. Gain two lore, and put two troops aboard your ships in port.', effect: { lore: 2, troopsInPort: 2 } }),
-  pearl: card({ kind: 'pearl', name: 'Oracle’s Pearl', tag: 'Pact: 5 lore', when: 'turn', cost: 6, rare: true,
-    text: 'Look into it and the sea looks back, and tells you everything. Gain five lore. Doom rises by one.', effect: { lore: 5, doom: 1 } }),
+  // Rare: forbidden books and relics, full of mana.
+  astrolabe: card({ kind: 'astrolabe', name: 'Wrong Stars', tag: '2 mana, a card', when: 'turn', cost: 5, rare: true,
+    text: 'It measures stars that are not in our sky, and they are getting closer. Gain two mana and draw a card.', effect: { mana: 2, draw: 1 } }),
+  atlas: card({ kind: 'atlas', name: 'Sunken City Chart', tag: '2 mana, 2 actions', when: 'turn', cost: 6, rare: true, affinity: 'lantern',
+    text: 'Streets under the sea, with angles that are wrong. Gain two mana and two action tokens.', effect: { mana: 2, tokens: 2 } }),
+  annals: card({ kind: 'annals', name: 'The Marsh Ledger', tag: '2 mana, 3 coins', when: 'turn', cost: 6, rare: true, affinity: 'tithe',
+    text: 'A refinery’s accounts: gold in, fish out, and a column headed only “Tithe”. Gain two mana and three coins.', effect: { mana: 2, coins: 3 } }),
+  codex: card({ kind: 'codex', name: 'Drowned Codex', tag: '3 mana, burn', when: 'turn', cost: 6, rare: true, affinity: 'archive',
+    text: 'The book the librarians went down for, and came back up for changed. Gain three mana, and you may burn a card from your hand.', effect: { burn: 'hand', mana: 3 } }),
+  schematics: card({ kind: 'schematics', name: 'Hull Schematics', tag: '2 mana, 2 troops', when: 'turn', cost: 6, rare: true, affinity: 'leviathan',
+    text: 'How to build a hull around a heart that still beats. Gain two mana, and put two troops aboard your ships in port.', effect: { mana: 2, troopsInPort: 2 } }),
+  pearl: card({ kind: 'pearl', name: 'Oracle’s Pearl', tag: 'Pact: 5 mana', when: 'turn', cost: 6, rare: true,
+    text: 'Look into it and the sea looks back, and tells you everything. Gain five mana. Doom rises by one.', effect: { mana: 5, doom: 1 } }),
   sunstone: card({ kind: 'sunstone', name: 'Sun Shard', tag: 'Doom falls 2', when: 'turn', cost: 8, rare: true,
     text: 'A sliver of the sun that fell, still warm. Hold it up and the Sleeper flinches in its dream. Doom falls by two.', effect: { doom: -2 } }),
   trident: card({ kind: 'trident', name: 'Sea King’s Trident', tag: 'Strike: 4 hits', when: 'turn', cost: 7, rare: true,
@@ -266,7 +274,8 @@ export const FACTION_CARD: Record<FactionId, CardKind> = { lantern: 'wisp', tith
 /** The cards each player starts with. */
 export const starterKinds = (faction: FactionId): CardKind[] => [
   FACTION_CARD[faction],
-  ...Array<CardKind>(6).fill('charter'),
+  ...Array<CardKind>(5).fill('charter'),
+  'candle',
   'breeze',
   'breeze',
   'current',

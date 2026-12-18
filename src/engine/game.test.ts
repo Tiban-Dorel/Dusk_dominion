@@ -3,8 +3,9 @@ import { chooseAction, targetOf } from './ai';
 import { CARDS, MARKET_KINDS, type Card, type CardKind } from './cards';
 import { DEEP, SHRINE_GROUNDS, WARD_YEARS, type HorrorKind } from './deep';
 import { TALES } from './events';
+import { FACTIONS } from './factions';
 import {
-  applyAction, BUILD_COST, cardProblem, cardTargets, HAND_SIZE, isLegal, newGame, OPENING_WARDS, portsOf, routes, toAct,
+  applyAction, BUILD_COST, OPENING_DOOM, cardProblem, cardTargets, HAND_SIZE, isLegal, newGame, OPENING_WARDS, portsOf, routes, toAct,
   victoryPoints, WIN_POINTS, type Action, type Game, type PlayerId, type Ship,
 } from './game';
 import { CENTER, hexDistance, hexKey, hexNeighbors, type Hex } from './hex';
@@ -38,9 +39,12 @@ const withDeep = (game: Game, change: Partial<Game['deep']>): Game => ({ ...game
 const hand = (...kinds: CardKind[]): Card[] => kinds.map((kind, i) => ({ id: 100 + i, kind }));
 const count = (game: Game, owner: number) => game.ships.filter((s) => s.owner === owner).length;
 const coins = (game: Game) => game.players[0]!.coins;
-/** A new game with no cards anywhere and an empty sea: no horror, shrine or Drowned, so turns go by tokens alone. */
+/**
+ * A new game with no cards anywhere, no technology, and an empty sea: no horror, shrine or Drowned, so turns go by tokens
+ * alone.
+ */
 const fresh = (seed: number): Game => {
-  const game = edit(newGame(seed), { hand: [], deck: [] });
+  const game = edit(newGame(seed), { hand: [], deck: [], techs: [], tokens: FACTIONS.lantern.tokens });
   return {
     ...game,
     ships: game.ships.filter((s) => s.owner !== DEEP),
@@ -75,7 +79,7 @@ describe('setup', () => {
     }
   });
 
-  it('puts a shrine and its Choir ship far away, off the temples, and the Drowned on an island by the Maw', () => {
+  it('puts a shrine and two Choir ships far away, off the temples, and the Drowned on an island by the Maw', () => {
     for (let seed = 0; seed < 300; seed++) {
       const game = newGame(seed);
       const home = portOf(game);
@@ -85,13 +89,14 @@ describe('setup', () => {
       expect(ISLANDS.has(terrainOf(game, shrine))).toBe(true);
       if (islandsOf(game).some((h) => SHRINE_GROUNDS.includes(terrainOf(game, h)))) expect(SHRINE_GROUNDS).toContain(terrainOf(game, shrine));
       expect(hexDistance(shrine, home)).toBeGreaterThanOrEqual(3);
-      expect(game.ships.filter((s) => s.owner === DEEP)).toEqual([{ id: 2, owner: DEEP, hex: shrine, troops: 0, plated: false, horror: 'cultist', hp: 1 }]);
+      expect(game.ships.filter((s) => s.owner === DEEP)).toEqual([2, 3].map((id) => ({ id, owner: DEEP, hex: shrine, troops: 0, plated: false, horror: 'cultist', hp: 1 })));
       expect(game.garrisons).toHaveLength(1);
       const drowned = game.garrisons[0]!;
-      expect([drowned.owner, drowned.count]).toEqual([DEEP, 2]);
+      expect([drowned.owner, drowned.count]).toEqual([DEEP, 3]);
       expect(ISLANDS.has(terrainOf(game, drowned.hex))).toBe(true);
       expect(hexDistance(drowned.hex, home)).toBeGreaterThanOrEqual(2);
-      expect(game.deep).toMatchObject({ doom: 0, stirrings: 2, queue: [], awake: false, dread: 0 });
+      // The Deep has a head start on doom.
+      expect(game.deep).toMatchObject({ doom: OPENING_DOOM.ommoth, stirrings: 2, queue: [], awake: false, dread: 0 });
     }
   });
 
@@ -101,7 +106,7 @@ describe('setup', () => {
       const p = game.players[0]!;
       expect([p.hand.length, p.deck.length, p.discard.length, p.coins]).toEqual([HAND_SIZE, 7, 0, 1]);
       const kinds = [...p.hand, ...p.deck].map((c) => c.kind).sort();
-      expect(kinds).toEqual([...Array(6).fill('charter'), 'breeze', 'breeze', 'current', 'conduct', 'marque', 'wisp'].sort());
+      expect(kinds).toEqual([...Array(5).fill('charter'), 'candle', 'breeze', 'breeze', 'current', 'conduct', 'marque', 'wisp'].sort());
       expect(game.market).toHaveLength(5);
       expect(game.revealed).toHaveLength(OPENING_WARDS);
       expect(new Set([...game.revealed, ...game.hidden])).toEqual(new Set(OBJECTIVE_IDS));
@@ -188,7 +193,7 @@ describe('building', () => {
   it('costs a token and two coins, and needs room in port', () => {
     const rich = edit(fresh(12), { coins: 10 });
     let game = build(rich);
-    expect(game.ships.at(-1)).toEqual({ id: 3, owner: 0, hex: portOf(game), troops: 0, plated: false, hull: 'brigantine' });
+    expect(game.ships.at(-1)).toEqual({ id: rich.nextShipId, owner: 0, hex: portOf(game), troops: 0, plated: false, hull: 'brigantine' });
     expect(game.players[0]!.tokens.action).toBe(2);
     expect(coins(game)).toBe(10 - BUILD_COST);
     game = build(game);
@@ -281,7 +286,7 @@ describe('cards', () => {
     // Pacts pay well, and the Sleeper hears.
     const bargain = play(holding('bargain'), 50);
     expect([coins(bargain), bargain.players[0]!.tokens.action, bargain.deep.doom]).toEqual([1 + 6, 5, 6]);
-    expect(play(holding('pearl'), 50).players[0]!.lore).toBe(5);
+    expect(play(holding('pearl'), 50).players[0]!.mana).toBe(5);
     expect(play(holding('sunstone'), 50).deep.doom).toBe(3);
   });
 
@@ -374,16 +379,16 @@ describe('years', () => {
 });
 
 describe('market', () => {
-  const shop = (purse: number) => endYear(edit(fresh(12), { coins: purse }));
+  const shop = (mana: number) => endYear(edit(fresh(12), { mana }));
 
   it('lets the player buy until done, then starts the year', () => {
     let game = shop(20);
     expect([game.active, game.phase]).toEqual([0, 'market']);
-    const purse = coins(game);
+    const purse = game.players[0]!.mana;
     const first = game.market[0]!;
     game = applyAction(game, { type: 'buy', cardId: first.id, exhaust: [] });
     expect(game.players[0]!.discard.map((c) => c.id)).toContain(first.id);
-    expect(coins(game)).toBe(purse - CARDS[first.kind].cost);
+    expect(game.players[0]!.mana).toBe(purse - CARDS[first.kind].cost);
     expect(game.market).toHaveLength(5);
     expect(game.market.map((c) => c.id)).not.toContain(first.id);
     game = applyAction(game, { type: 'done' });
@@ -391,7 +396,8 @@ describe('market', () => {
   });
 
   it('refuses what you cannot afford', () => {
-    const game = edit(shop(0), { coins: 0 });
+    // Coins never buy cards: only mana does.
+    const game = edit(shop(0), { mana: 0, coins: 50 });
     for (const card of game.market) expect(isLegal(game, { type: 'buy', cardId: card.id, exhaust: [] })).toBe(false);
     expect(isLegal(game, { type: 'move', shipIds: [1], to: at(0, 0) })).toBe(false);
   });

@@ -1,5 +1,6 @@
 import { CARDS, type Card, type CardKind } from '../engine/cards';
-import { FACTION_COLOR } from './factions';
+import { LEVEL_NAMES, TECHS, type TechId } from '../engine/tech';
+import { FACTION_ART, FACTION_COLOR } from './factions';
 
 /**
  * Cards drawn as tarot cards: a parchment card with a gold double border, what
@@ -24,6 +25,30 @@ const ARCANA: Record<CardKind, string> = {
     `<path d="M42 79h18M42 85h18M42 91h12" ${line(1.2, INK)}/>` +
     `<circle cx="64" cy="98" r="10" fill="${SUN}" stroke="#8a4f45" stroke-width="1.6"/><circle cx="64" cy="98" r="6.5" ${line(1, '#8a4f45')}/>` +
     `<path d="M64 93.5v9M61.5 96h5" ${line(1.4, '#8a4f45')}/>`,
+  // A grey candle on a shell, burning with a green sea-flame.
+  candle:
+    `<path d="M28 102c6-8 38-8 44 0-6 6-38 6-44 0Z" fill="#e8b8b0" stroke="${PALE}" stroke-width="1.3" stroke-linejoin="round"/>` +
+    `<path d="M36 100c2-4 26-4 28 0M40 98l-2 5M50 97v6M60 98l2 5" ${line(1, '#8a4f45')}/>` +
+    `<path d="M43 98V72h14v26" fill="#bdb6c8" stroke="${PALE}" stroke-width="1.3" stroke-linejoin="round"/>` +
+    `<path d="M45 72c1 4 0 7-1 9M55 72c-1 3 0 6 1 8" ${line(1, '#8a8296')}/>` +
+    `<path d="M50 70v-4" ${line(1.2, INK)}/>` +
+    `<path d="M50 46c5 7 7 11 7 15a7 7 0 0 1-14 0c0-4 2-8 7-15Z" fill="#6fd6a0"/><path d="M50 56c2 3 3 5 3 6.5a3 3 0 0 1-6 0c0-1.5 1-3.5 3-6.5Z" fill="#e6fff0"/>`,
+  // Shells and pearls on the tideline, under a sea-fire glow.
+  offering:
+    `<path d="M50 48c4 7 10 10 10 17a10 10 0 0 1-20 0c0-5 3-7 5-11 1 3 2 4 3 5 1-4 1-7 2-11Z" fill="#6fd6e0" opacity=".85"/>` +
+    `<path d="M24 100q6-5 12 0t13 0 13 0 14 0" ${S}/>` +
+    `<path d="M30 94c2-10 14-10 16 0Z" fill="#f2c2c8" stroke="${PALE}" stroke-width="1.2" stroke-linejoin="round"/>` +
+    `<path d="M34 94l4-7 4 7M38 87v7" ${line(.9, '#97284e')}/>` +
+    `<path d="M54 94c1-12 18-12 18 0Z" fill="#e8d2a8" stroke="${PALE}" stroke-width="1.2" stroke-linejoin="round"/>` +
+    `<path d="M58 94q5-8 10 0M63 86v8" ${line(.9, '#8a4f45')}/>` +
+    `<g fill="#fff6e0" stroke="${PALE}" stroke-width=".6"><circle cx="49" cy="91" r="2.6"/><circle cx="45" cy="96" r="2"/><circle cx="52" cy="96" r="2.2"/></g>`,
+  // A stoppered jar with pale faces swirling inside.
+  souls:
+    `<path d="M42 50h16v6H42Z" fill="#8a4f45" stroke="${PALE}" stroke-width="1.2"/>` +
+    `<path d="M44 56h12v6c10 5 14 14 14 24a20 20 0 0 1-40 0c0-10 4-19 14-24Z" fill="#2f6f86" fill-opacity=".5" stroke="${PALE}" stroke-width="1.6" stroke-linejoin="round"/>` +
+    `<path d="M38 92c4-10 20-14 24-4-6-4-14-2-18 6M60 78c-6-6-16-2-16 6" ${line(1.2, '#9fe6ee')}/>` +
+    `<g fill="#e6fbff" opacity=".9"><circle cx="46" cy="82" r="1.4"/><circle cx="51" cy="82" r="1.4"/><circle cx="54" cy="94" r="1.2"/><circle cx="58" cy="94" r="1.2"/></g>` +
+    `<path d="M47 87q2 2 4 0M55 98q1.5 1.5 3 0" ${line(.8, '#e6fbff')}/>`,
   // A torn page with the black spot inked on it, pinned by a dagger.
   blackmail:
     `<path d="M30 58h38l-2 6 3 6-2 8 2 8-3 8 2 10H30l2-8-3-8 2-8-2-8 3-8Z" fill="#f3e3c4" stroke="${PALE}" stroke-width="1.4" stroke-linejoin="round"/>` +
@@ -361,4 +386,26 @@ export function drawCard(card: Card): string {
   const size = Math.min(9.5, 118 / name.length);
   const tagColor = when === 'battle' ? '#97284e' : INK;
   return FRAME + ARCANA[card.kind] + marks(card.kind) + text(50, 21, 8.6, tagColor, tag) + text(50, 149.5 + (9.5 - size) / 3, size, '#f7e6d3', name);
+}
+
+/**
+ * A technology, drawn as a card like those in the market: its faction's emblem in the arch, the corner studs in the
+ * faction's colour, and its level in pips over the arch.
+ */
+export function drawTech(id: TechId): string {
+  const { name, faction, level } = TECHS[id];
+  const size = Math.min(9.5, 118 / name.length);
+  const color = FACTION_COLOR[faction];
+  const emblem = `<g transform="translate(24 54) scale(.8125)">${FACTION_ART[faction].emblem}</g>`;
+  const halo = `<circle cx="50" cy="80" r="31" fill="${color}" opacity=".28"/><circle cx="50" cy="80" r="28.5" ${line(1, GOLD)}/>`;
+  const pips = Array.from({ length: level }, (_, i) => {
+    const x = 50 + (i - (level - 1) / 2) * 9;
+    return `<path d="M${x} 112l3.4 4-3.4 4-3.4-4Z" fill="${GOLD}" stroke="${INK}" stroke-width=".6"/>`;
+  }).join('');
+  const studs = `<g fill="${color}" stroke="${INK}" stroke-width=".5"><circle cx="11" cy="11" r="2.6"/><circle cx="89" cy="11" r="2.6"/><circle cx="11" cy="159" r="2.6"/><circle cx="89" cy="159" r="2.6"/></g>`;
+  return (
+    FRAME + halo + emblem + pips + studs +
+    text(50, 21, 8.6, INK, `Technology ${LEVEL_NAMES[level]}`) +
+    text(50, 149.5 + (9.5 - size) / 3, size, '#f7e6d3', name)
+  );
 }

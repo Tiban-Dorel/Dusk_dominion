@@ -1,8 +1,8 @@
 import type { TechId } from './tech';
 
 /**
- * The kinds of ship a player can build. Sloops and brigantines can be built from the start; the Yard branch of the
- * technology tree opens frigates, and then clippers.
+ * The kinds of ship a player can build. Sloops and brigantines can be built from the start; frigates need the
+ * Leviathans' Frigate Keels, and clippers the Lantern Fleet's Clipper Lines, both bought in the market.
  */
 export type HullId = 'sloop' | 'brigantine' | 'frigate' | 'clipper';
 

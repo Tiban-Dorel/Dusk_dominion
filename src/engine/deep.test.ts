@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BROKEN_WARD_DOOM, DEEP, DOOM_MAX, DREADS, HORRORS, intentOf, OMEN_IDS, sleeperHp, stirringsFor, type HorrorKind, type OmenId,
 } from './deep';
+import { FACTIONS } from './factions';
 import { applyAction, newGame, portsOf, toAct, type Game, type PlayerId, type Ship } from './game';
 import { CENTER, hexDistance, hexKey, hexNeighbors, type Hex } from './hex';
 import { ISLANDS } from './map';
@@ -19,12 +20,13 @@ const edit = (game: Game, change: Partial<Game['players'][number]>): Game => ({
   players: game.players.map((p) => (p.id === 0 ? { ...p, ...change } : p)),
 });
 const withDeep = (game: Game, change: Partial<Game['deep']>): Game => ({ ...game, deep: { ...game.deep, ...change } });
-/** The seed's map with an empty sea and no cards, and the Deep standing still until a test sets it going. */
+/** The seed's map with an empty sea, no cards and no technology, and the Deep standing still until a test sets it going. */
 const quiet = (seed = 12): Game => {
-  const game = edit(newGame(seed), { hand: [], deck: [] });
+  const game = edit(newGame(seed), { hand: [], deck: [], techs: [], tokens: FACTIONS.lantern.tokens });
   // No ward face up, so none is sealed by chance, whatever the shuffle turned.
   const blank = { ...game, ships: [], ports: game.ports.filter((p) => p.owner === 0), garrisons: [], revealed: [], deadlines: {} };
-  return withDeep(blank, { stirrings: 0 });
+  // Doom from nothing, so tests count only what they cause.
+  return withDeep(blank, { stirrings: 0, doom: 0 });
 };
 const terrainOf = (game: Game, hex: Hex) => game.map.tiles.find((t) => hexKey(t.hex) === hexKey(hex))!.terrain;
 const tilesOf = (game: Game, ...terrains: string[]) => game.map.tiles.filter((t) => terrains.includes(t.terrain)).map((t) => t.hex);

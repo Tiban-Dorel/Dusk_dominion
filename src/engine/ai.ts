@@ -3,16 +3,16 @@ import { callers, DEEP, DOOM_MAX, galleonDice, HORRORS, isLoneSloop, isWater, mu
 import { FACTIONS, type FactionId } from './factions';
 import {
   buildCost, buildSites, canBuild, captainsLeft, cardPicks, cardRoutes, cardTargets, carriable, garrisonAt, holdOfShip,
-  islandsHeld, islandWorth, isIslandAt, payment, readyIslands, recallable, refitSites, roomAt, routes, stats, studyProblem,
-  toAct, troopRoom, type Action, type Claim, type Fleet, type Game, type Garrison, type PlayerId, type Port, type Ship,
+  islandsHeld, islandWorth, isIslandAt, payment, readyIslands, recallable, refitSites, priceOf, roomAt, routes, stats, techCost,
+  techLock, toAct, troopRoom, type Action, type Claim, type Fleet, type Game, type Garrison, type PlayerId, type Port, type Ship,
 } from './game';
 import { HULL_IDS, HULLS, hullOf } from './hulls';
-import { knowsHull, shipCost } from './stats';
+import { knowsHull } from './stats';
 import { CENTER, hexDistance, hexKey, type Hex } from './hex';
 import { ISLANDS, isRisen } from './map';
 import type { ObjectiveId } from './objectives';
 import { createRng, hashSeed } from './rng';
-import { TECH_IDS, type TechId } from './tech';
+import { TECH_IDS, TECHS, type TechId } from './tech';
 
 /**
  * A captain's mind, for a seat nobody is playing: the balance harness puts one in the player's chair. Each year it works
@@ -94,10 +94,6 @@ export function chooseAction(game: Game): Action {
   const now: Outlook = { ships: game.ships, garrisons: game.garrisons, claims: game.claims, coins: player.coins };
   const worth = (outlook: Outlook) => value(game, me, target, outlook);
 
-  // Lore is spent the moment there is enough of it.
-  const tech = TECH_ORDER[player.faction].find((id) => studyProblem(game, id) === null);
-  if (tech) return { type: 'study', techId: tech };
-
   // Cards cost nothing to play and are discarded at the end of the year anyway, so it plays every one that helps.
   // A pact with the Deep is only worth it while the Sleeper is far from waking.
   const hand = [...player.hand].sort((a, b) => rank(a.kind) - rank(b.kind));
@@ -173,7 +169,7 @@ export function chooseAction(game: Game): Action {
       const lost = paid.exhaust.reduce((n, h) => n + islandWorth(game, me, h).mana, 0);
       options.push({
         action: { type: 'build', at, ships, troops, captains, exhaust: paid.exhaust },
-        outlook: { ...now, ships: boarded, coins: now.coins - paid.coins, bonus: -WEIGHT.spent * lost },
+        outlook: { ...now, ships: boarded, coins: now.coins - paid.purse, bonus: -WEIGHT.spent * lost },
       });
     }
   }
@@ -241,9 +237,9 @@ const bestOf = <T>(items: readonly T[], score: (item: T) => number): T | undefin
 
 /** Cards that draw or give actions first, so the cards they bring can be played too; launching and sailing last. */
 const PLAY_ORDER: readonly CardKind[] = [
-  'tide', 'chart', 'orders', 'parley', 'tear', 'hymnal', 'logbook', 'burn', 'index', 'wisp', 'lamplighters', 'bargain',
+  'tide', 'chart', 'orders', 'parley', 'souls', 'tear', 'hymnal', 'logbook', 'burn', 'index', 'wisp', 'lamplighters', 'bargain',
   'atlas', 'astrolabe', 'pearl', 'codex', 'annals', 'schematics', 'sunstone', 'elder', 'trident', 'harpoon', 'rivets',
-  'levy', 'interest', 'sapphire', 'seal', 'ledger', 'charter', 'blackmail', 'grapnel', 'sheathing', 'boarding', 'deed',
+  'levy', 'interest', 'sapphire', 'seal', 'ledger', 'charter', 'offering', 'candle', 'blackmail', 'grapnel', 'sheathing', 'boarding', 'deed',
   'shipwright', 'gate', 'passage', 'current', 'breeze',
 ];
 const rank = (kind: CardKind) => {
@@ -308,34 +304,32 @@ function playCard(game: Game, me: PlayerId, card: Card, worth: (o: Outlook) => n
   return with_({ type: 'card', cardId: card.id, at });
 }
 
-/** What each faction studies first. */
+/** The technologies each faction wants, most wanted first. */
 const TECH_ORDER: Record<FactionId, readonly TechId[]> = {
-  lantern: ['winds', 'ledgers', 'keels', 'charts', 'lines', 'compass', 'shipyards', 'marines', 'guild', 'carronades', 'citadels'],
-  tithe: ['ledgers', 'shipyards', 'winds', 'keels', 'guild', 'marines', 'charts', 'lines', 'carronades', 'compass', 'citadels'],
-  archive: ['ledgers', 'winds', 'shipyards', 'keels', 'guild', 'charts', 'marines', 'lines', 'compass', 'carronades', 'citadels'],
-  leviathan: ['marines', 'keels', 'carronades', 'winds', 'lines', 'citadels', 'ledgers', 'shipyards', 'charts', 'guild', 'compass'],
+  lantern: ['winds', 'lines', 'compass', 'ledgers', 'charts', 'tolls', 'shipyards', 'guild', 'marines', 'keels', 'carronades', 'scriptorium', 'citadels'],
+  tithe: ['tolls', 'guild', 'shipyards', 'ledgers', 'winds', 'marines', 'keels', 'charts', 'lines', 'carronades', 'scriptorium', 'compass', 'citadels'],
+  archive: ['ledgers', 'scriptorium', 'charts', 'winds', 'tolls', 'guild', 'shipyards', 'marines', 'keels', 'lines', 'compass', 'carronades', 'citadels'],
+  leviathan: ['marines', 'keels', 'carronades', 'citadels', 'winds', 'lines', 'tolls', 'shipyards', 'ledgers', 'charts', 'guild', 'scriptorium', 'compass'],
 };
 
 /**
- * Buys the card it wants most among those it can afford, keeping enough coins to build while its fleet is small and its
- * islands cannot pay for a ship. Lore is rare, so it reaches for lore cards while its tree is unfinished.
+ * Buys what it wants most among what it can pay for with mana: the technology its faction wants most of those open to
+ * it, or a card. A technology lasts all game, so it counts for more than a card of the same price, and cards that give
+ * mana count a little more while there are technologies left to buy.
  */
 function chooseMarket(game: Game, me: PlayerId, luck: number): Action {
   const player = game.players[me]!;
-  const fleet = game.ships.filter((s) => s.owner === me).length;
-  const islandCoins = islandsHeld(game, me).reduce((n, h) => n + islandWorth(game, me, h).coin, 0);
-  const reserve = fleet < 3 ? Math.max(0, shipCost(stats(player), 'brigantine') - islandCoins) : 0;
-  const pays = (c: Card) => {
-    const paid = payment(game, me, CARDS[c.kind].cost, 'mana');
-    return paid && player.coins - paid.coins >= reserve ? paid : null;
-  };
+  const pays = (cost: number) => payment(game, me, cost, 'mana');
   const learning = player.techs.length < TECH_IDS.length;
+  const order = TECH_ORDER[player.faction];
+  const tech = order.find((id) => techLock(game, me, id) === null && pays(techCost(player, id)));
+  const techWanted = tech ? TECHS[tech].cost + 4 - order.indexOf(tech) / 4 + (targetOf(game, me) === 'scholar' ? 4 : 0) : -Infinity;
   const wanted = (c: Card) => {
     const info = CARDS[c.kind];
     return (
       info.cost +
       (targetOf(game, me) === 'armada' && c.kind === 'shipwright' ? 3 : 0) +
-      (info.rare && learning ? 3 : 0) +
+      (info.effect?.mana && learning ? 2 : 0) +
       // Pacts and cursed gold grow less tempting as the Sleeper nears waking.
       ((info.effect?.doom ?? 0) > 0 ? -game.deep.doom / 2 : 0) +
       (info.effect?.curse ? -1 : 0) +
@@ -343,8 +337,10 @@ function chooseMarket(game: Game, me: PlayerId, luck: number): Action {
       luck * 0.5
     );
   };
-  const affordable = game.market.filter((c) => pays(c)).sort((a, b) => wanted(b) - wanted(a));
-  return affordable[0] ? { type: 'buy', cardId: affordable[0].id, exhaust: pays(affordable[0])!.exhaust } : { type: 'done' };
+  const affordable = game.market.filter((c) => pays(priceOf(player, c.kind))).sort((a, b) => wanted(b) - wanted(a));
+  const card = affordable[0];
+  if (tech && (!card || techWanted >= wanted(card))) return { type: 'learn', techId: tech, exhaust: pays(techCost(player, tech))!.exhaust };
+  return card ? { type: 'buy', cardId: card.id, exhaust: pays(priceOf(player, card.kind))!.exhaust } : { type: 'done' };
 }
 
 /** Ports still standing on the outlook: one with another owner's ships on it and none of its owner's burns. */
@@ -525,8 +521,8 @@ function distanceTo(game: Game, me: PlayerId, target: ObjectiveId, fleet: readon
     case 'hoard':
       return Math.max(0, 10 - coins - readyIslands({ claims }, me).reduce((n, h) => n + islandWorth(game, me, h).coin, 0)) / 2;
     case 'scholar':
-      // Nothing at sea brings lore closer; the market does that.
-      return Math.max(0, 2 - game.players[me]!.techs.length);
+      // Nothing at sea brings a technology closer but mana; the market does the rest.
+      return Math.max(0, 3 - game.players[me]!.techs.length);
     case 'isles':
       return Math.max(0, 4 - islandsHeld({ claims }, me).length);
     case 'harbours':

@@ -4,9 +4,9 @@
   import { stats, victoryPoints, type Player } from '../engine/game';
   import { CAPTAIN, CAPTAIN_COST, HULL_IDS, HULLS } from '../engine/hulls';
   import { holdOf, knowsHull, reachOf, shipCost } from '../engine/stats';
-  import { TECHS } from '../engine/tech';
+  import { LEVEL_NAMES, TECHS } from '../engine/tech';
   import { FACTION_ART } from '../render/factions';
-  import { ACTION_TOKEN, COIN_ICON, FLEET_ICON, LORE_ICON } from '../render/icons';
+  import { ACTION_TOKEN, COIN_ICON, FLEET_ICON, MANA_ICON } from '../render/icons';
   import { drawShip } from '../render/ship';
 
   interface Props {
@@ -47,7 +47,7 @@
     { icon: COIN_ICON, name: 'Coins', count: player.coins },
     { icon: ACTION_TOKEN, name: 'Action', count: tokens.action },
     { icon: FLEET_ICON, name: 'Fleet', count: tokens.fleet },
-    { icon: LORE_ICON, name: 'Lore', count: player.lore },
+    { icon: MANA_ICON, name: 'Mana', count: player.mana },
   ]);
 </script>
 
@@ -107,11 +107,11 @@
 {#if player.techs.length > 0}
   <ul class="collection">
     {#each player.techs as id (id)}
-      <li title={TECHS[id].text}>{TECHS[id].name}</li>
+      <li title={TECHS[id].text}>{TECHS[id].name} <small>({FACTIONS[TECHS[id].faction].name}, {LEVEL_NAMES[TECHS[id].level]})</small></li>
     {/each}
   </ul>
 {:else}
-  <p class="none">None yet. Spend lore on them on your turn, whenever you have enough.</p>
+  <p class="none">None yet. Buy them in the market with mana, at the end of each year.</p>
 {/if}
 
 <h3>Deck</h3>

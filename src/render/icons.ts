@@ -50,13 +50,6 @@ export const COIN_ICON =
   `<circle cx="24" cy="15" r="11" fill="#ffd77a" stroke="#8a4f45" stroke-width="2"/>` +
   `<path d="M26.5 9.5a6 6 0 1 0 0 11 7.4 7.4 0 0 1 0-11Z" fill="#c9803f"/>`;
 
-/** An open book with a star over it: lore, spent on technologies. */
-export const LORE_ICON =
-  `<path d="M24 16c-6-4-13-5-20-3v26c7-2 14-1 20 3Z" fill="${PALETTE.foam}" stroke="#5a2f48" stroke-width="2" stroke-linejoin="round"/>` +
-  `<path d="M24 16c6-4 13-5 20-3v26c-7-2-14-1-20 3Z" fill="#e2d3b6" stroke="#5a2f48" stroke-width="2" stroke-linejoin="round"/>` +
-  `<path d="M9 22h10M9 27h10M29 22h10M29 27h8" stroke="#c79be0" stroke-width="2" stroke-linecap="round"/>` +
-  `<path d="m24 1 2.2 5.3L32 8l-5.8 1.7L24 15l-2.2-5.3L16 8l5.8-1.7Z" fill="#c79be0"/>`;
-
 /** A pale sea-fire rising from a shell: mana, spent on cards. Cold where coins are warm, so the two never mix. */
 export const MANA_ICON =
   `<path d="M7 35c5 8 29 8 34 0-7 3-27 3-34 0Z" fill="#3c6f8f" stroke="#1d2b4a" stroke-width="2" stroke-linejoin="round"/>` +

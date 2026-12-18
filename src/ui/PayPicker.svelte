@@ -15,7 +15,7 @@
     /** What the islands are spent for: coins to build, mana to buy cards. */
     currency: 'coin' | 'mana';
     cost: number;
-    /** Coins in the purse, which pay for whatever the islands leave. */
+    /** The purse of the same currency, which pays whatever the islands leave: coins, or mana kept from cards. */
     purse: number;
     islands: readonly Isle[];
     /** Keys of the islands to spend. */
@@ -67,7 +67,13 @@
       Free.
     {:else}
       {#if paidByIslands > 0}Islands pay <span class="num">{Math.min(paidByIslands, cost)}</span>{#if paidByIslands > cost} (<span class="num">{paidByIslands - cost}</span> wasted){/if}{owed > 0 ? ', and ' : '.'}{/if}
-      {#if owed > 0}{paidByIslands > 0 ? 'your purse' : 'Your purse'} pays <span class="num">{owed}</span> {owed === 1 ? 'coin' : 'coins'} of your <span class="num">{purse}</span>.{/if}
+      {#if owed > 0}
+        {#if currency === 'coin'}
+          {paidByIslands > 0 ? 'your purse' : 'Your purse'} pays <span class="num">{owed}</span> {owed === 1 ? 'coin' : 'coins'} of your <span class="num">{purse}</span>.
+        {:else}
+          {paidByIslands > 0 ? 'your kept mana' : 'Your kept mana'} pays <span class="num">{owed}</span> of your <span class="num">{purse}</span>.
+        {/if}
+      {/if}
     {/if}
   </p>
   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}

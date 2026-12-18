@@ -6,8 +6,8 @@
   import { CARDS } from '../engine/cards';
   import {
     applyAction, buildCost, buildProblem, buildSites, cardPicks, cardProblem, cardRoutes, cardTargets, carriable,
-    funds, garrisonAt, holderOf, islandWorth, newGame, payment, paymentProblem, portsOf, readyIslands,
-    recallable, refitSites, roomAt, routes, stats, captainsLeft, studyProblem, toAct, troopRoom, DEEP, WIN_POINTS, type Currency,
+    footing, funds, garrisonAt, holderOf, islandWorth, newGame, payment, paymentProblem, portsOf, priceOf, readyIslands,
+    recallable, refitSites, roomAt, routes, stats, captainsLeft, techCost, techLock, toAct, troopRoom, DEEP, WIN_POINTS, type Currency,
     type Action, type Card, type Game, type Player, type PlayerId, type Ship, type YearEnd,
   } from '../engine/game';
   import { hexKey, type Hex } from '../engine/hex';
@@ -17,6 +17,7 @@
   import { knowsHull, reachOf, shipCost } from '../engine/stats';
   import { OBJECTIVES } from '../engine/objectives';
   import { TECH_IDS, TECHS } from '../engine/tech';
+  import type { TechOffer } from './Market.svelte';
   import { drawCard } from '../render/cards';
   import { drawTile } from '../render/tiles';
   import { ACTION_TOKEN, FACTION_TOKEN } from '../render/icons';
@@ -288,7 +289,7 @@
         ? `, ${garrison.count} of the Drowned ashore`
         : `, ${garrison.count} ${garrison.count === 1 ? 'troop' : 'troops'} ashore`;
     const { coin, mana } = islandWorth(game, ME, tile.hex);
-    const worth = `${coin} coin, ${mana} mana`;
+    const worth = `${coin} coin, ${mana} mana${tile.relic ? `, a relic of ${FACTIONS[tile.relic].name}` : ''}`;
     if (holder === null) return `${name} (${worth}): sail troops here to claim it`;
     if (holder === DEEP) return `${name} (${worth}): the Deep holds it${held}`;
     if (holder !== ME) return `${name} (${worth}): ${nameOf(game.players[holder]!)} holds it${held}`;
@@ -551,8 +552,8 @@
         if (special.kind === 'recall') return `${name} took a card back from its discard pile.`;
         return '';
       }
-      case 'study':
-        return mine ? `You learn ${TECHS[action.techId].name}: ${TECHS[action.techId].text}` : `${name} studied ${TECHS[action.techId].name}.`;
+      case 'learn':
+        return mine ? `You learn ${TECHS[action.techId].name}: ${TECHS[action.techId].text}` : `${name} learned ${TECHS[action.techId].name}.`;
       case 'buy': {
         const info = CARDS[before.market.find((c) => c.id === action.cardId)!.kind];
         return mine ? `You bought ${info.name}.` : `${name} bought ${info.name}.`;
@@ -581,7 +582,9 @@
     const island = TERRAIN_NAMES[tile.terrain].toLowerCase();
     const worth = islandWorth(game, ME, at);
     const claimed = before.claims.some((c) => c.owner === ME && sameHex(c.hex, at));
-    return claimed ? 'Your troops go ashore.' : `Your troops claim the ${island}: ${worth.coin} coin and ${worth.mana} mana a year.`;
+    if (claimed) return 'Your troops go ashore.';
+    const relic = tile.relic ? ` A relic of ${FACTIONS[tile.relic].name} lies here: a footing in their technologies.` : '';
+    return `Your troops claim the ${island}: ${worth.coin} coin and ${worth.mana} mana a year.${relic}`;
   }
 
   /** Who the player is fighting at a tile: horrors at sea, or the Drowned on a beach. */
@@ -757,7 +760,7 @@
     Object.fromEntries(
       HULL_IDS.map((id) => {
         const needs = HULLS[id].needs;
-        const locked = knowsHull(me, id) || !needs ? null : `Study ${TECHS[needs].name} to build ${HULLS[id].plural.toLowerCase()}.`;
+        const locked = knowsHull(me, id) || !needs ? null : `Buy ${TECHS[needs].name} in the market to build ${HULLS[id].plural.toLowerCase()}.`;
         return [id, { cost: shipCost(myStats, id), locked }];
       }),
     ) as Record<HullId, { cost: number; locked: string | null }>,
@@ -968,23 +971,11 @@
   }
 
   /** True while passing would throw away something the player could still do. */
-  /** True when the player could study a technology right now. */
-  const canStudy = $derived(myTurn && TECH_IDS.some((id) => studyProblem(game, id) === null));
-  const hasMoves = $derived(myTurn && (me.tokens.action > 0 || me.hand.some((c) => playable(c)) || canStudy));
-  /**
-   * Lore just gained opens the technologies by itself, once it is enough to study something: the moment to spend it is
-   * when it comes.
-   */
-  let loreSeen = 0;
-  $effect(() => {
-    const lore = me.lore;
-    const rose = lore > loreSeen;
-    loreSeen = lore;
-    if (!rose || !canStudy) return;
-    untrack(() => {
-      if (panel === null && picker === null && asking === null && chooser === null) later(500, () => panel === null && (panel = 'tech'));
-    });
-  });
+  const hasMoves = $derived(myTurn && (me.tokens.action > 0 || me.hand.some((c) => playable(c))));
+  /** The technologies the player does not know yet, for the market. */
+  const techOffers = $derived<TechOffer[]>(
+    TECH_IDS.filter((id) => !me.techs.includes(id)).map((id) => ({ id, cost: techCost(me, id), lock: techLock(game, ME, id) })),
+  );
 
   function onkeydown(e: KeyboardEvent) {
     if (e.key !== 'Escape' || !started || panel || picker || asking || chooser || busy || game.standoff || viewing !== null) return;
@@ -1185,7 +1176,7 @@
       faction={FACTIONS[me.faction]}
       tokens={me.tokens}
       coins={me.coins}
-      lore={me.lore}
+      mana={me.mana}
       year={game.year}
       armed={tool && tool.kind !== 'card' && !tool.from ? tool.kind : null}
       factionActionUsed={me.factionActionUsed}
@@ -1195,8 +1186,7 @@
       ontokendown={(kind, e) => startDrag(e, { kind })}
       ontokenclick={(kind, e) => clickTool(e, { kind })}
       onpass={() => dispatch({ type: 'pass' })}
-      {canStudy}
-      onlore={() => (panel = 'tech')}
+      onmana={() => (panel = 'tech')}
     />
   </div>
 </div>
@@ -1254,7 +1244,7 @@
   <p class="how">
     Tap one of your ships, then a glowing tile, to sail. Sail troops to islands to claim them, and they go ashore by
     themselves; ships leaving an island ask whether its troops come along. Once a year each island can be
-    spent for its coins, to build ships and troops in port, or for its mana, to buy cards. Play cards from your hand. Meet the wards to seal them: <span class="num">{WIN_POINTS}</span> sealed wins. Every year the
+    spent for its coins, to build ships and troops in port, or for its mana, to buy cards and technologies. Play cards from your hand. Meet the wards to seal them: <span class="num">{WIN_POINTS}</span> sealed wins. Every year the
     Sleeper's doom rises; burn the Choir's shrines and stop its rites to slow it. At <span class="num">{DOOM_MAX}</span>
     it wakes, and you have one year to sink it. Tap a horror to learn what it does.
   </p>
@@ -1271,14 +1261,16 @@
 <Dialog open={panel === 'tech'} label="Technologies" onclose={() => closePanel('tech')}>
   <h2 class="tech-title">Technologies</h2>
   <p class="tech-note">
-    Lore comes from forbidden books, pearls and pacts. Spend it whenever you have enough, on your own turn at sea: studying
-    is free, and a technology works at once.
+    Technologies are cards, bought in the market with mana at the end of each year, and known for good once bought. Each
+    faction starts with its own level I technology; anyone may buy any level I. A level II technology needs a footing in
+    its faction: one of its technologies, or an island held that carries one of its relics.
   </p>
   <TechTree
     known={me.techs}
-    lore={me.lore}
-    problem={myTurn ? (id) => studyProblem(game, id) : undefined}
-    onstudy={myTurn ? (techId) => dispatch({ type: 'study', techId }) : undefined}
+    mana={me.mana}
+    footing={(faction) => footing(game, ME, faction)}
+    lock={(id) => techLock(game, ME, id)}
+    cost={(id) => techCost(me, id)}
   />
 </Dialog>
 
@@ -1426,12 +1418,15 @@
 <Dialog open={shopping} label="The market" onclose={() => shopping && dispatch({ type: 'done' })}>
   <Market
     cards={game.market}
-    coins={me.coins}
+    techs={techOffers}
+    mana={me.mana}
     islands={myIsles}
+    price={(kind) => priceOf(me, kind)}
     suggest={(cost) => suggest(cost, 'mana')}
     problem={(cost, keys) => paymentProblem(game, ME, hexesOf(keys), cost, 'mana')}
     news={marketNews}
     onbuy={(cardId, keys) => dispatch({ type: 'buy', cardId, exhaust: hexesOf(keys) })}
+    onlearn={(techId, keys) => dispatch({ type: 'learn', techId, exhaust: hexesOf(keys) })}
     ondone={() => dispatch({ type: 'done' })}
   />
 </Dialog>

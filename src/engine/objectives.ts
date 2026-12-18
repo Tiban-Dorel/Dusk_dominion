@@ -43,7 +43,7 @@ const islandCount = (board: Board, player: PlayerId): number => board.claims.fil
 function coinsInHand(board: Board, player: PlayerId): number {
   const p = board.players[player];
   if (!p) return 0;
-  const bonus = statsOf(p).islandBonus;
+  const bonus = statsOf(p).coinBonus;
   return board.claims
     .filter((c) => c.owner === player && !c.spent)
     .reduce((n, c) => {
@@ -113,8 +113,8 @@ export const OBJECTIVES: Record<ObjectiveId, Objective> = {
   scholar: {
     id: 'scholar',
     name: 'Learned Captain',
-    text: 'Know two technologies.',
-    isMet: (board, player) => (board.players[player]?.techs.length ?? 0) >= 2,
+    text: 'Know three technologies.',
+    isMet: (board, player) => (board.players[player]?.techs.length ?? 0) >= 3,
   },
   isles: {
     id: 'isles',

@@ -12,8 +12,8 @@ import { CENTER, hexDistance, hexKey, hexNeighbors, type Hex } from './hex';
 import { generateMap, growMap, ISLANDS, worthOf, type GameMap, type Terrain, type Worth } from './map';
 import { OBJECTIVE_IDS, OBJECTIVES, RISEN_WARDS, type Board, type ObjectiveId } from './objectives';
 import { createRng, hashSeed, type Rng } from './rng';
-import { BASE_HAND, holdOf, knowsHull, reachOf, shipCost, statsOf, type Stats } from './stats';
-import { TECH_IDS, TECHS, type TechId } from './tech';
+import { BASE_HAND, cardCost, holdOf, knowsHull, reachOf, shipCost, statsOf, type Stats } from './stats';
+import { FOOTING_NEEDED, STARTING_TECH, TECHS, type TechId } from './tech';
 
 export type { Card } from './cards';
 export { DEEP } from './deep';
@@ -79,10 +79,14 @@ export interface Claim {
 /** What an island is spent for. */
 export type Currency = 'coin' | 'mana';
 
-/** A way to pay: islands to spend, and coins from the purse for the rest. */
+/**
+ * A way to pay: islands to spend, and the purse of the same currency for the rest. Coins pay only for ships and troops,
+ * and mana only for cards and technologies.
+ */
 export interface Payment {
   readonly exhaust: readonly Hex[];
-  readonly coins: number;
+  /** Taken from the purse of the currency being paid in. */
+  readonly purse: number;
 }
 
 /** Changes to next year's action tokens and hand, left by events. */
@@ -97,8 +101,9 @@ export interface Player {
   readonly faction: FactionId;
   readonly tokens: Tokens;
   readonly coins: number;
-  /** Spent on technologies. */
-  readonly lore: number;
+  /** Mana kept from cards, spent in the market with the mana of islands. */
+  readonly mana: number;
+  /** Technologies known: bought in the market, and the faction's own from the start. */
   readonly techs: readonly TechId[];
   /** Out until the next year. */
   readonly passed: boolean;
@@ -224,7 +229,7 @@ export interface DeepState {
 /**
  * The whole game as plain data. Only applyAction makes a new one.
  * A year is played in two phases: 'sail', when players take turns at sea, then 'market', when they take turns buying
- * and studying.
+ * cards and technologies.
  */
 export interface Game {
   readonly map: GameMap;
@@ -302,10 +307,10 @@ export type Action =
   | { readonly type: 'pledge'; readonly cardId: number | null }
   /** Sits out the rest of the year. */
   | { readonly type: 'pass' }
-  /** Buys a card from the market into the discard pile, spending islands for their mana and coins for the rest. */
+  /** Buys a card from the market into the discard pile, spending islands for their mana and the mana purse for the rest. */
   | { readonly type: 'buy'; readonly cardId: number; readonly exhaust: readonly Hex[] }
-  /** Spends lore on a technology, at sea on the player's turn. Free: the turn goes on. */
-  | { readonly type: 'study'; readonly techId: TechId }
+  /** Buys a technology in the market, paid like a card. It is known from then on, and never goes into the deck. */
+  | { readonly type: 'learn'; readonly techId: TechId; readonly exhaust: readonly Hex[] }
   /** Stops buying for this year. */
   | { readonly type: 'done' }
   /** The Deep stirs: every horror still to act this stirring moves, until one runs into a fight. */
@@ -328,6 +333,13 @@ export const START_TROOPS = 2;
 export const MARKET_SIZE = 5;
 /** Wards face up when the game starts: then one more each year. */
 export const OPENING_WARDS = 2;
+/**
+ * Doom when the game starts: the Old One's servants have been at work before the first captain sails. The Armada, which
+ * starts with its galleon and hunts ports, needs no head start.
+ */
+export const OPENING_DOOM: Record<OldOneId, number> = { ommoth: 2, armada: 0, atlantis: 2 };
+/** The Drowned standing on the island nearest the Maw when the game starts. */
+const OPENING_DROWNED = 3;
 /** How often an event at year's end is a blessing rather than a curse. */
 const BLESSING_ODDS = 0.5;
 
@@ -338,15 +350,16 @@ export function newGame(seed: number, faction: FactionId = 'lantern', foe: OldOn
   const rng = createRng(hashSeed(seed, 0xdec));
   let nextCardId = 1;
   const cards = rng.shuffle(starterKinds(faction)).map((kind) => ({ id: nextCardId++, kind }));
-  const base = statsOf({ faction, techs: [] });
+  const techs = [STARTING_TECH[faction]];
+  const base = statsOf({ faction, techs });
   const human: Player = {
     id: 0,
     controller: 'human',
     faction,
-    tokens: FACTIONS[faction].tokens,
+    tokens: { action: base.action, fleet: base.fleet },
     coins: START_COINS,
-    lore: 0,
-    techs: [],
+    mana: 0,
+    techs,
     passed: false,
     out: false,
     factionActionUsed: false,
@@ -391,8 +404,8 @@ export function newGame(seed: number, faction: FactionId = 'lantern', foe: OldOn
     broken: [],
     deep: {
       foe,
-      doom: 0,
-      stirrings: stirringsFor(0),
+      doom: OPENING_DOOM[foe],
+      stirrings: stirringsFor(OPENING_DOOM[foe]),
       queue: [],
       omens: createRng(hashSeed(seed, 0x0e1)).shuffle(OLD_ONES[foe].omens),
       awake: false,
@@ -432,16 +445,17 @@ function deepSetup(map: GameMap, home: Hex, foe: OldOneId, ships: Ship[], ports:
     .filter((t) => !sameHex(t.hex, shrine) && hexDistance(t.hex, home) >= 2)
     .sort((a, b) => hexDistance(a.hex, CENTER) - hexDistance(b.hex, CENTER) || hexDistance(b.hex, home) - hexDistance(a.hex, home));
   const nearMaw = byMaw[0];
-  const all = [...ships, horror(2, info.servant, shrine)];
+  // Two servants guard the shrine from the start; the Armada, which has its galleon besides, sends only one.
+  const all = [...ships, horror(2, info.servant, shrine), ...(foe === 'armada' ? [] : [horror(3, info.servant, shrine)])];
   if (foe === 'armada') {
     const water = map.tiles.filter((t) => !ISLANDS.has(t.terrain) && !sameHex(t.hex, home) && !sameHex(t.hex, shrine));
     const berth = [...water].sort((a, b) => hexDistance(a.hex, CENTER) - hexDistance(b.hex, CENTER))[0]!.hex;
-    all.push(horror(3, 'galleon', berth, galleonMax(0, 0)));
+    all.push(horror(4, 'galleon', berth, galleonMax(OPENING_DOOM.armada, 0)));
   }
   return {
     ships: all,
     ports: [...ports, { owner: DEEP, hex: shrine }],
-    garrisons: nearMaw ? [{ owner: DEEP, hex: nearMaw.hex, count: 2 }] : [],
+    garrisons: nearMaw ? [{ owner: DEEP, hex: nearMaw.hex, count: OPENING_DROWNED }] : [],
     foundering: foe === 'atlantis' && byMaw[1] ? [byMaw[1].hex] : [],
   };
 }
@@ -516,14 +530,17 @@ export const readyIslands = (board: Pick<Board, 'claims'>, player: PlayerId): He
 export function islandWorth(game: Pick<Game, 'map' | 'players'>, player: PlayerId, hex: Hex): Worth {
   const tile = game.map.tiles.find((t) => sameHex(t.hex, hex));
   const base = tile ? worthOf(tile) : { coin: 0, mana: 0 };
-  const bonus = stats(game.players[player]!).islandBonus;
-  return { coin: base.coin + bonus, mana: base.mana + bonus };
+  const s = stats(game.players[player]!);
+  return { coin: base.coin + s.coinBonus, mana: base.mana + s.manaBonus };
 }
 
-/** Coins and mana `player` could still spend this year: their purse and their ready islands. */
+/** The purse that pays in `currency`: coins for coins, and mana kept from cards for mana. */
+const purseOf = (player: Player, currency: Currency): number => (currency === 'coin' ? player.coins : player.mana);
+
+/** Coins or mana `player` could still spend this year: the purse of that currency and their ready islands. */
 export function funds(game: Game, player: PlayerId, currency: Currency): number {
   const islands = readyIslands(game, player).reduce((n, hex) => n + islandWorth(game, player, hex)[currency], 0);
-  return game.players[player]!.coins + islands;
+  return purseOf(game.players[player]!, currency) + islands;
 }
 
 /**
@@ -539,8 +556,12 @@ export function paymentProblem(game: Game, player: PlayerId, exhaust: readonly H
   const sum = values.reduce((n, v) => n + v, 0);
   if (values.length > 0 && sum - Math.min(...values) >= cost) return 'One of those islands is not needed.';
   const owed = Math.max(0, cost - sum);
-  const purse = game.players[player]!.coins;
-  if (owed > purse) return `That leaves ${owed} ${owed === 1 ? 'coin' : 'coins'} to pay, and you have ${purse}.`;
+  const purse = purseOf(game.players[player]!, currency);
+  if (owed > purse) {
+    return currency === 'coin'
+      ? `That leaves ${owed} ${owed === 1 ? 'coin' : 'coins'} to pay, and you have ${purse}.`
+      : `That leaves ${owed} mana to pay, and you have ${purse} mana kept.`;
+  }
   return null;
 }
 
@@ -555,19 +576,19 @@ export function payment(game: Game, player: PlayerId, cost: number, currency: Cu
     .filter((i) => i.worth[currency] > 0)
     .sort((a, b) => b.worth[currency] - a.worth[currency] || a.worth[other] - b.worth[other])
     .slice(0, 12);
-  const purse = game.players[player]!.coins;
-  let best: { exhaust: Hex[]; coins: number; score: number[] } | null = null;
+  const purse = purseOf(game.players[player]!, currency);
+  let best: { exhaust: Hex[]; purse: number; score: number[] } | null = null;
   for (let mask = 0; mask < 1 << islands.length; mask++) {
     const picked = islands.filter((_, i) => mask & (1 << i));
     const values = picked.map((i) => i.worth[currency]);
     const sum = values.reduce((n, v) => n + v, 0);
     if (picked.length > 0 && sum - Math.min(...values) >= cost) continue;
-    const coins = Math.max(0, cost - sum);
-    if (coins > purse) continue;
-    const score = [coins, Math.max(0, sum - cost), picked.reduce((n, i) => n + i.worth[other], 0), picked.length];
-    if (!best || lessThan(score, best.score)) best = { exhaust: picked.map((i) => i.hex), coins, score };
+    const owed = Math.max(0, cost - sum);
+    if (owed > purse) continue;
+    const score = [owed, Math.max(0, sum - cost), picked.reduce((n, i) => n + i.worth[other], 0), picked.length];
+    if (!best || lessThan(score, best.score)) best = { exhaust: picked.map((i) => i.hex), purse: owed, score };
   }
-  return best && { exhaust: best.exhaust, coins: best.coins };
+  return best && { exhaust: best.exhaust, purse: best.purse };
 }
 
 /** Compares two lists of numbers, the first difference deciding. */
@@ -615,7 +636,7 @@ export function buildProblem(game: Game, at: Hex, ships: Fleet, troops: number, 
   if (!counts.every((n) => Number.isInteger(n) && n >= 0) || counts.every((n) => n === 0)) return 'Build at least one ship or troop.';
   if (Object.keys(ships).some((id) => !HULL_IDS.includes(id as HullId))) return 'There is no such ship.';
   const locked = HULL_IDS.find((id) => (ships[id] ?? 0) > 0 && !knowsHull(player, id));
-  if (locked) return `${HULLS[locked].plural} need ${TECHS[HULLS[locked].needs!].name} first.`;
+  if (locked) return `${HULLS[locked].plural} need ${TECHS[HULLS[locked].needs!].name}, from the market, first.`;
   if (fleetSize(ships) > roomAt(game, at)) return `Only ${player.tokens.fleet} ships fit on one tile.`;
   if (captains > captainsLeft(game, player.id)) {
     const most = stats(player).captains;
@@ -873,33 +894,42 @@ export function cardPicks(game: Game, player: PlayerId, card: Card): Card[] | nu
 
 const playable = (game: Game, player: PlayerId, card: Card): boolean => cardTargets(game, player, card)?.length !== 0;
 
-/** Whether a player has anything left to do this year at sea: a token, a card to play, or lore to spend. */
+/** Whether a player has anything left to do this year at sea: a token, or a card to play. */
 function canAct(game: Game, player: Player): boolean {
   if (player.passed || player.out) return false;
-  return player.tokens.action > 0 || player.hand.some((c) => playable(game, player.id, c)) || canStudy(player);
+  return player.tokens.action > 0 || player.hand.some((c) => playable(game, player.id, c));
 }
-
-/** Whether a player knows enough, and has the lore, to study any technology they lack. */
-const canStudy = (player: Player): boolean =>
-  TECH_IDS.some((id) => {
-    const tech = TECHS[id];
-    return !player.techs.includes(id) && (!tech.needs || player.techs.includes(tech.needs)) && player.lore >= tech.cost;
-  });
 
 const battleCards = (player: Player): Card[] => player.hand.filter((c) => CARDS[c.kind].when === 'battle');
 
 const includesHex = (hexes: readonly Hex[], hex: Hex | undefined): boolean => !!hex && hexes.some((h) => sameHex(h, hex));
 
-/** Why a technology cannot be studied now by the active player, or null if it can. */
-export function studyProblem(game: Game, techId: TechId): string | null {
-  const player = game.players[game.active]!;
+/**
+ * How firm a footing `player` has in a faction's technologies: how many of them they know, and how many islands they
+ * hold that carry one of the faction's relics.
+ */
+export function footing(game: Pick<Game, 'map' | 'claims' | 'players'>, player: PlayerId, faction: FactionId): number {
+  const known = game.players[player]!.techs.filter((id) => TECHS[id].faction === faction).length;
+  const relics = islandsHeld(game, player).filter((hex) => game.map.tiles.find((t) => sameHex(t.hex, hex))?.relic === faction).length;
+  return known + relics;
+}
+
+/** Why `player` could never buy a technology as things stand, whatever they can pay, or null if they could. */
+export function techLock(game: Pick<Game, 'map' | 'claims' | 'players'>, player: PlayerId, techId: TechId): string | null {
   const tech = TECHS[techId];
-  if (!atSea(game) || player.passed || player.out) return 'Technologies are studied at sea, on your turn.';
-  if (player.techs.includes(techId)) return `You already know ${tech.name}.`;
-  if (tech.needs && !player.techs.includes(tech.needs)) return `${tech.name} needs ${TECHS[tech.needs].name} first.`;
-  if (player.lore < tech.cost) return `${tech.name} needs ${tech.cost} lore, and you have ${player.lore}.`;
+  if (!tech) return 'There is no such technology.';
+  if (game.players[player]!.techs.includes(techId)) return `You already know ${tech.name}.`;
+  if (footing(game, player, tech.faction) < FOOTING_NEEDED[tech.level]) {
+    return `${tech.name} needs a footing in the ways of ${FACTIONS[tech.faction].name}: one of their technologies, or an island with one of their relics.`;
+  }
   return null;
 }
+
+/** What a technology costs `player`, in mana. */
+export const techCost = (player: Player, techId: TechId): number => cardCost(stats(player), TECHS[techId].cost);
+
+/** What a market card costs `player`, in mana. */
+export const priceOf = (player: Player, kind: CardKind): number => cardCost(stats(player), CARDS[kind].cost);
 
 export function isLegal(game: Game, action: Action): boolean {
   if (game.result) return false;
@@ -912,9 +942,16 @@ export function isLegal(game: Game, action: Action): boolean {
   const player = game.players[game.active]!;
   if (game.phase === 'market') {
     if (action.type === 'done') return true;
+    if (action.type === 'learn') {
+      return (
+        Array.isArray(action.exhaust) &&
+        techLock(game, player.id, action.techId) === null &&
+        paymentProblem(game, player.id, action.exhaust, techCost(player, action.techId), 'mana') === null
+      );
+    }
     if (action.type !== 'buy') return false;
     const card = game.market.find((c) => c.id === action.cardId);
-    return !!card && Array.isArray(action.exhaust) && paymentProblem(game, player.id, action.exhaust, CARDS[card.kind].cost, 'mana') === null;
+    return !!card && Array.isArray(action.exhaust) && paymentProblem(game, player.id, action.exhaust, priceOf(player, card.kind), 'mana') === null;
   }
   if ('carry' in action && action.carry !== undefined && typeof action.carry !== 'boolean') return false;
   switch (action.type) {
@@ -965,8 +1002,6 @@ export function isLegal(game: Game, action: Action): boolean {
       if (action.pickId === undefined) return !CARDS[card.kind].effect?.recall;
       return picks.some((c) => c.id === action.pickId);
     }
-    case 'study':
-      return studyProblem(game, action.techId) === null;
     case 'pass':
       return !player.out;
     default:
@@ -1049,8 +1084,8 @@ export function applyAction(before: Game, action: Action): Game {
       return endTurn(updatePlayer(game, me, (p) => ({ ...p, passed: true })));
     case 'buy':
       return buy(game, action.cardId, action.exhaust);
-    case 'study':
-      return study(game, action.techId);
+    case 'learn':
+      return learn(game, action.techId, action.exhaust);
     case 'done':
       return leaveMarket(game);
     case 'deep':
@@ -1142,11 +1177,12 @@ const disembark = (game: Game, hex: Hex, owner: PlayerId): Game => ({
   }),
 });
 
-/** Spends islands for `currency`, and the purse for whatever they leave owing. */
+/** Spends islands for `currency`, and the purse of that currency for whatever they leave owing. */
 function pay(game: Game, player: PlayerId, exhaust: readonly Hex[], cost: number, currency: Currency): Game {
   const sum = exhaust.reduce((n, h) => n + islandWorth(game, player, h)[currency], 0);
+  const owed = Math.max(0, cost - sum);
   const spent: Game = { ...game, claims: game.claims.map((c) => (includesHex(exhaust, c.hex) ? { ...c, spent: true } : c)) };
-  return updatePlayer(spent, player, (p) => ({ ...p, coins: p.coins - Math.max(0, cost - sum) }));
+  return updatePlayer(spent, player, (p) => (currency === 'coin' ? { ...p, coins: p.coins - owed } : { ...p, mana: p.mana - owed }));
 }
 
 /** An island changes hands: a new holder gets it ready to spend. The Deep takes it from whoever had it. */
@@ -1244,7 +1280,7 @@ function playCard(before: Game, action: Extract<Action, { type: 'card' }>): Game
   game = updatePlayer(game, me, (p) => ({
     ...p,
     coins: p.coins + earned,
-    lore: p.lore + (effect.lore ?? 0),
+    mana: p.mana + (effect.mana ?? 0),
     tokens: { ...p.tokens, action: p.tokens.action + (effect.tokens ?? 0) },
   }));
   if (effect.tide) {
@@ -2104,23 +2140,22 @@ function sinkOldest(game: Game): Game {
 
 function buy(game: Game, cardId: number, exhaust: readonly Hex[]): Game {
   const card = game.market.find((c) => c.id === cardId)!;
-  const paid = pay(game, game.active, exhaust, CARDS[card.kind].cost, 'mana');
+  const paid = pay(game, game.active, exhaust, priceOf(game.players[game.active]!, card.kind), 'mana');
   const bought = updatePlayer(restock(paid, cardId), game.active, (p) => ({ ...p, discard: [...p.discard, card] }));
   return nextShopper({ ...bought, turn: bought.turn + 1 });
 }
 
 /**
- * Spends lore on a technology, at sea on the player's turn, as a free action. Its effects start at once: Trade Winds
- * brings its action token this very year.
+ * Buys a technology in the market. It is known from then on; what it changes at sea, such as Trade Winds' token or
+ * Ledgers' card, starts with the year the market opens.
  */
-function study(game: Game, techId: TechId): Game {
-  const learned = updatePlayer(game, game.active, (p) => {
-    const next = { ...p, lore: p.lore - TECHS[techId].cost, techs: [...p.techs, techId] };
-    const s = stats(next);
-    const action = next.tokens.action + s.action - stats(p).action;
-    return { ...next, tokens: { action, fleet: s.fleet } };
+function learn(game: Game, techId: TechId, exhaust: readonly Hex[]): Game {
+  const paid = pay(game, game.active, exhaust, techCost(game.players[game.active]!, techId), 'mana');
+  const learned = updatePlayer(paid, game.active, (p) => {
+    const next = { ...p, techs: [...p.techs, techId] };
+    return { ...next, tokens: { ...next.tokens, fleet: stats(next).fleet } };
   });
-  return goOn(learned);
+  return nextShopper({ ...learned, turn: learned.turn + 1 });
 }
 
 const leaveMarket = (game: Game): Game =>

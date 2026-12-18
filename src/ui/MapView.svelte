@@ -7,6 +7,7 @@
   import { ISLANDS, TERRAIN_NAMES, worthOf, type GameMap, type Tile } from '../engine/map';
   import type { OldOneId } from '../engine/deep';
   import { DEEP_COLOR, drawMaw, drawShrine, HORROR_DEFS } from '../render/deep';
+  import { FACTION_ART } from '../render/factions';
   import { ACTION_TOKEN, COIN_ICON, MANA_ICON } from '../render/icons';
   import { boundsOf, HEX_HEIGHT, HEX_SIZE, hexToPoint, pointToHex, type Point } from '../render/layout';
   import { PALETTE } from '../render/palette';
@@ -117,6 +118,7 @@
         key: hexKey(t.hex),
         at: hexToPoint(t.hex),
         worth: worthOf(t),
+        relic: t.relic ?? null,
         holder: holderOf({ claims, garrisons }, t.hex),
         spent: claimAt({ claims }, t.hex)?.spent ?? false,
       })),
@@ -573,6 +575,13 @@
             <g transform="translate(1 -11) scale(.46)">{@html MANA_ICON}</g>
             <text x="24" y="6" text-anchor="middle" class="count">{island.worth.mana}</text>
           </g>
+          {#if island.relic}
+            <!-- A relic of a faction: holding the island gives a footing in its technologies. -->
+            <g class="relic" transform="translate({island.at.x - 14} {island.at.y - 78})" aria-hidden="true">
+              <circle cx="14" cy="14" r="15" fill="#0d1226d8" stroke="#ffc48a" stroke-width="1.6" />
+              <g transform="scale(.4375)">{@html FACTION_ART[island.relic].emblem}</g>
+            </g>
+          {/if}
         {/each}
         {#each garrisons as garrison (hexKey(garrison.hex))}
           {@const at = hexToPoint(garrison.hex)}

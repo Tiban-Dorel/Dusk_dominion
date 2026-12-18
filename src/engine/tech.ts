@@ -1,55 +1,70 @@
+import type { FactionId } from './factions';
+
 /**
- * The technology tree: three branches of three tiers, and a Yard of two that opens new hulls. Each tier needs the one before it in the same branch, and costs
- * lore, which forbidden books, pearls and pacts give. A tech is studied at sea on the player's own turn, as a free
- * action, whenever they have the lore; it works at once and lasts for the rest of the game.
+ * Technologies are cards bought in the market with mana, like any other card, except that a technology is never
+ * shuffled into the deck: once bought it is known for the rest of the game, and works from then on.
+ *
+ * Each technology belongs to a faction, and comes in two levels. Anyone may buy a level I technology. A level II one
+ * needs a footing in its faction first: one of that faction's technologies already known, or an island held that
+ * carries one of the faction's relics. Each faction starts the game knowing its own level I technology, which the
+ * others can still buy.
  */
 
-export type Branch = 'helm' | 'hull' | 'hold' | 'yard';
-
 export type TechId =
-  | 'winds' | 'charts' | 'compass'
-  | 'marines' | 'carronades' | 'citadels'
-  | 'ledgers' | 'shipyards' | 'guild'
-  | 'keels' | 'lines';
+  | 'winds' | 'compass' | 'lines'
+  | 'tolls' | 'shipyards' | 'guild'
+  | 'ledgers' | 'charts' | 'scriptorium'
+  | 'marines' | 'carronades' | 'keels' | 'citadels';
 
 export interface Tech {
   readonly id: TechId;
   readonly name: string;
-  readonly branch: Branch;
-  /** 1 to 3. */
-  readonly tier: number;
+  readonly faction: FactionId;
+  /** 1 or 2. */
+  readonly level: 1 | 2;
+  /** Mana, in the market. */
   readonly cost: number;
   readonly text: string;
-  /** The tech this one needs, if any. */
-  readonly needs: TechId | null;
 }
 
-export const BRANCHES: Record<Branch, { readonly name: string; readonly text: string }> = {
-  helm: { name: 'Helm', text: 'Speed and reach' },
-  hull: { name: 'Hull', text: 'War and troops' },
-  hold: { name: 'Hold', text: 'Trade and cards' },
-  yard: { name: 'Yard', text: 'New hulls' },
-};
+/** Mana for a technology of each level. */
+export const LEVEL_COST = [0, 4, 6] as const;
 
-/** Lore for a tech of each tier. */
-export const TIER_COST = [0, 2, 4, 6] as const;
+/** How much footing in a faction (its technologies known, its relics held) a technology of each level needs. */
+export const FOOTING_NEEDED = [0, 0, 1] as const;
 
-const tech = (id: TechId, name: string, branch: Branch, tier: number, needs: TechId | null, text: string): Tech => ({
-  id, name, branch, tier, needs, text, cost: TIER_COST[tier]!,
+const tech = (id: TechId, name: string, faction: FactionId, level: 1 | 2, text: string): Tech => ({
+  id, name, faction, level, text, cost: LEVEL_COST[level],
 });
 
 export const TECHS: Record<TechId, Tech> = {
-  winds: tech('winds', 'Trade Winds', 'helm', 1, null, 'One more action token every year.'),
-  charts: tech('charts', 'Deep Charts', 'helm', 2, 'winds', 'Two more ships fit on one tile.'),
-  compass: tech('compass', 'Wisp Compass', 'helm', 3, 'charts', 'Every move your ships make may go one tile further.'),
-  marines: tech('marines', 'Marines', 'hull', 1, null, 'Each ship carries two more troops, and a coin raises three troops instead of two.'),
-  carronades: tech('carronades', 'Carronades', 'hull', 2, 'marines', 'At sea, your dice hit two lower.'),
-  citadels: tech('citadels', 'Citadels', 'hull', 3, 'carronades', 'Your troops hit two lower, and no port of yours can be razed while a garrison of yours is on or next to it.'),
-  ledgers: tech('ledgers', 'Ledgers', 'hold', 1, null, 'Draw one more card every year.'),
-  shipyards: tech('shipyards', 'Shipyards', 'hold', 2, 'ledgers', 'Every ship costs two coins fewer to build.'),
-  guild: tech('guild', 'Guild Charter', 'hold', 3, 'shipyards', 'Every island you hold is worth one more coin and one more mana.'),
-  keels: tech('keels', 'Frigate Keels', 'yard', 1, null, 'You can build frigates: four coins, two dice, two hits to sink, and mended every year.'),
-  lines: tech('lines', 'Clipper Lines', 'yard', 2, 'keels', 'You can build clippers: three coins, two tiles a move, three troops aboard.'),
+  winds: tech('winds', 'Trade Winds', 'lantern', 1, 'One more action token every year.'),
+  compass: tech('compass', 'Wisp Compass', 'lantern', 2, 'Every move your ships make may go one tile further.'),
+  lines: tech('lines', 'Clipper Lines', 'lantern', 2, 'You can build clippers: three coins, two tiles a move, three troops aboard.'),
+
+  tolls: tech('tolls', 'Harbour Tolls', 'tithe', 1, 'Every island you hold is worth one more coin.'),
+  shipyards: tech('shipyards', 'Shipyards', 'tithe', 2, 'Every ship costs two coins fewer to build.'),
+  guild: tech('guild', 'Guild Charter', 'tithe', 2, 'Every island you hold is worth one more coin and one more mana.'),
+
+  ledgers: tech('ledgers', 'Ledgers', 'archive', 1, 'Draw one more card every year.'),
+  charts: tech('charts', 'Deep Charts', 'archive', 2, 'Two more ships fit on one tile.'),
+  scriptorium: tech('scriptorium', 'Scriptorium', 'archive', 2, 'Every card in the market costs one mana less, but never less than one.'),
+
+  marines: tech('marines', 'Marines', 'leviathan', 1, 'Each ship carries two more troops, and a coin raises three troops instead of two.'),
+  carronades: tech('carronades', 'Carronades', 'leviathan', 2, 'At sea, your dice hit two lower.'),
+  keels: tech('keels', 'Frigate Keels', 'leviathan', 2, 'You can build frigates: four coins, two dice, two hits to sink, and mended every year.'),
+  citadels: tech('citadels', 'Citadels', 'leviathan', 2, 'Your troops hit two lower, and no port of yours can be razed while a garrison of yours is on or next to it.'),
 };
 
+/** Every technology, by faction and then by level. */
 export const TECH_IDS = Object.keys(TECHS) as TechId[];
+
+/** The level I technology each faction starts the game knowing. */
+export const STARTING_TECH: Record<FactionId, TechId> = {
+  lantern: 'winds',
+  tithe: 'tolls',
+  archive: 'ledgers',
+  leviathan: 'marines',
+};
+
+export const LEVEL_NAMES = ['', 'I', 'II'] as const;

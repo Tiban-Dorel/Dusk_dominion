@@ -3,6 +3,7 @@
   import { FACTION_IDS, FACTIONS, type FactionId } from '../engine/factions';
   import { DOOM_MAX, OLD_ONE_IDS, OLD_ONES, type OldOneId } from '../engine/deep';
   import { WIN_POINTS } from '../engine/game';
+  import { STARTING_TECH, TECHS } from '../engine/tech';
   import { FACTION_ART } from '../render/factions';
   import { PLATE_VIEWBOX, drawPlate, type PlateKind } from '../render/plates';
 
@@ -19,6 +20,7 @@
   let chosen = $state<FactionId>('lantern');
   const faction = $derived(FACTIONS[chosen]);
   const starter = $derived(CARDS[FACTION_CARD[chosen]]);
+  const tech = $derived(TECHS[STARTING_TECH[chosen]]);
 </script>
 
 <main>
@@ -62,6 +64,7 @@
     <p>{faction.story}</p>
     <p><b>{faction.action.name}.</b> {faction.action.text}</p>
     <p><b>{starter.name}.</b> {starter.text}</p>
+    <p><b>{tech.name}</b>, a technology known from the start. {tech.text}</p>
   </section>
 
   <button class="start" onclick={() => onstart(chosen, foe)}>Set sail</button>
