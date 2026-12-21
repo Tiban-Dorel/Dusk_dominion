@@ -2,12 +2,13 @@ import type { FactionId } from './factions';
 
 /**
  * Technologies are cards bought in the market with mana, like any other card, except that a technology is never
- * shuffled into the deck: once bought it is known for the rest of the game, and works from then on.
+ * shuffled into the deck: once bought it is known for the rest of the game, and works from then on. They are dealt
+ * from the market's pile with the other cards, but only those the player could buy ever come face up.
  *
  * Each technology belongs to a faction, and comes in two levels. Anyone may buy a level I technology. A level II one
  * needs a footing in its faction first: one of that faction's technologies already known, or an island held that
  * carries one of the faction's relics. Each faction starts the game knowing its own level I technology, which the
- * others can still buy.
+ * others can still buy. Every technology costs the same, whatever its level.
  */
 
 export type TechId =
@@ -27,14 +28,14 @@ export interface Tech {
   readonly text: string;
 }
 
-/** Mana for a technology of each level. */
-export const LEVEL_COST = [0, 4, 6] as const;
+/** Mana for a technology, of either level. */
+export const TECH_COST = 5;
 
 /** How much footing in a faction (its technologies known, its relics held) a technology of each level needs. */
 export const FOOTING_NEEDED = [0, 0, 1] as const;
 
 const tech = (id: TechId, name: string, faction: FactionId, level: 1 | 2, text: string): Tech => ({
-  id, name, faction, level, text, cost: LEVEL_COST[level],
+  id, name, faction, level, text, cost: TECH_COST,
 });
 
 export const TECHS: Record<TechId, Tech> = {

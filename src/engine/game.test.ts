@@ -14,7 +14,7 @@ import { OBJECTIVE_IDS, OBJECTIVES, type ObjectiveId } from './objectives';
 
 const at = (q: number, r: number): Hex => ({ q, r });
 const sail = (game: Game): Game => {
-  const { shipId, to } = routes(game, 'move')[0]!;
+  const { shipId, to } = routes(game)[0]!;
   return applyAction(game, { type: 'move', shipIds: [shipId], to });
 };
 const sailTo = (game: Game, to: Hex, ...shipIds: number[]) => applyAction(game, { type: 'move', shipIds, to });
@@ -62,7 +62,6 @@ const closeMarket = (game: Game) => {
   while (game.phase === 'market' && !game.result) game = applyAction(game, { type: 'done' });
   return game;
 };
-const finishYear = (game: Game) => closeMarket(endYear(game));
 const islandsOf = (game: Game) => game.map.tiles.filter((t) => ISLANDS.has(t.terrain)).map((t) => t.hex);
 const seaOf = (game: Game) => game.map.tiles.filter((t) => t.terrain === 'sea').map((t) => t.hex);
 const terrainOf = (game: Game, hex: Hex) => game.map.tiles.find((t) => hexKey(t.hex) === hexKey(hex))!.terrain;
@@ -155,37 +154,6 @@ describe('sailing', () => {
     const game = withShips(fresh(12), [0, at(0, 1)], [0, at(0, 1)], [0, at(0, 2)], [0, at(0, 2)]);
     expect(isLegal(game, { type: 'move', shipIds: [3], to: at(0, 1) })).toBe(true);
     expect(isLegal(game, { type: 'move', shipIds: [3, 4], to: at(0, 1) })).toBe(false);
-  });
-});
-
-describe('faction actions', () => {
-  const special = (game: Game) => applyAction(game, { type: 'faction', ...routes(game, 'faction')[0]! });
-
-  it('Wisplight sails one ship exactly two tiles for a token, once per year', () => {
-    const game = fresh(12);
-    let after = special(game);
-    expect(hexDistance(game.ships[0]!.hex, after.ships[0]!.hex)).toBe(2);
-    expect(after.players[0]!.tokens.action).toBe(2);
-    expect(routes(after, 'faction')).toEqual([]);
-    after = finishYear(after);
-    expect(after.year).toBe(2);
-    expect(routes(after, 'faction').length).toBeGreaterThan(0);
-  });
-
-  it('Collect the Tithe sails one tile onto an island only, where the islanders pay a coin', () => {
-    const start = edit({ ...newGame(12, 'tithe'), ships: [], garrisons: [], ports: [] }, { hand: [], deck: [] });
-    const island = islandsOf(start).find((hex) => hexNeighbors(hex).some((n) => seaOf(start).some((s) => hexKey(s) === hexKey(n))))!;
-    const from = hexNeighbors(island).find((n) => seaOf(start).some((s) => hexKey(s) === hexKey(n)))!;
-    const game = withShips(start, [0, from]);
-    const options = routes(game, 'faction');
-    expect(options.length).toBeGreaterThan(0);
-    for (const r of options) {
-      expect(ISLANDS.has(terrainOf(game, r.to))).toBe(true);
-      expect(hexDistance(r.to, from)).toBe(1);
-    }
-    const after = applyAction(game, { type: 'faction', shipId: 1, to: island });
-    expect(coins(after)).toBe(2);
-    expect(after.players[0]!.factionActionUsed).toBe(true);
   });
 });
 
@@ -385,7 +353,7 @@ describe('market', () => {
     let game = shop(20);
     expect([game.active, game.phase]).toEqual([0, 'market']);
     const purse = game.players[0]!.mana;
-    const first = game.market[0]!;
+    const first = game.market.find((c): c is Card => 'kind' in c)!;
     game = applyAction(game, { type: 'buy', cardId: first.id, exhaust: [] });
     expect(game.players[0]!.discard.map((c) => c.id)).toContain(first.id);
     expect(game.players[0]!.mana).toBe(purse - CARDS[first.kind].cost);
@@ -606,7 +574,7 @@ describe('battles', () => {
     const over = [...Array(50).keys()].map((t) => duel(t)).find((g) => g.result)!;
     const actions: Action[] = [{ type: 'pass' }, shipAt(CENTER), { type: 'card', cardId: 1 }, { type: 'deep' }];
     for (const action of actions) expect(isLegal(over, action)).toBe(false);
-    expect(routes(over, 'move')).toEqual([]);
+    expect(routes(over)).toEqual([]);
   });
 });
 
@@ -635,7 +603,7 @@ describe('ai', () => {
     for (let seed = 0; seed < 20; seed++) {
       const game = { ...fresh(seed), revealed: ['center'] as ObjectiveId[], deadlines: { center: 3 } };
       const action = chooseAction(game);
-      if (action.type === 'move' || action.type === 'faction') {
+      if (action.type === 'move') {
         expect(hexDistance(action.to!, CENTER)).toBeLessThanOrEqual(hexDistance(game.ships[0]!.hex, CENTER));
       }
     }
@@ -665,7 +633,7 @@ describe('ai', () => {
       ends.add(game.result!.by);
       for (const a of log) used.add(a.type);
     }
-    expect([...used]).toEqual(expect.arrayContaining(['build', 'buy', 'card', 'deep', 'done', 'faction', 'move', 'pledge']));
+    expect([...used]).toEqual(expect.arrayContaining(['build', 'buy', 'card', 'deep', 'done', 'move', 'pledge']));
     expect(ends.size).toBeGreaterThan(0);
   }, 60_000);
 });

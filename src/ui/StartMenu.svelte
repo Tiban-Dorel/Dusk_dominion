@@ -62,7 +62,6 @@
     <h2>{faction.name}</h2>
     <p class="motto">{faction.motto}</p>
     <p>{faction.story}</p>
-    <p><b>{faction.action.name}.</b> {faction.action.text}</p>
     <p><b>{starter.name}.</b> {starter.text}</p>
     <p><b>{tech.name}</b>, a technology known from the start. {tech.text}</p>
   </section>

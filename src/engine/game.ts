@@ -13,7 +13,7 @@ import { generateMap, growMap, ISLANDS, worthOf, type GameMap, type Terrain, typ
 import { OBJECTIVE_IDS, OBJECTIVES, RISEN_WARDS, type Board, type ObjectiveId } from './objectives';
 import { createRng, hashSeed, type Rng } from './rng';
 import { BASE_HAND, cardCost, holdOf, knowsHull, reachOf, shipCost, statsOf, type Stats } from './stats';
-import { FOOTING_NEEDED, STARTING_TECH, TECHS, type TechId } from './tech';
+import { FOOTING_NEEDED, STARTING_TECH, TECH_IDS, TECHS, type TechId } from './tech';
 
 export type { Card } from './cards';
 export { DEEP } from './deep';
@@ -76,6 +76,25 @@ export interface Claim {
   readonly spent: boolean;
 }
 
+/** A technology for sale, dealt from the market's pile like a card. */
+export interface TechCard {
+  readonly id: number;
+  readonly tech: TechId;
+}
+
+/** Anything for sale in the market: a card, or a technology. */
+export type Ware = Card | TechCard;
+
+export const isTech = (ware: Ware): ware is TechCard => 'tech' in ware;
+
+/** Troops a sailing ship takes along, captains among them. */
+export interface Load {
+  readonly shipId: number;
+  /** Troops aboard once it sails, captains included. */
+  readonly troops: number;
+  readonly captains?: number;
+}
+
 /** What an island is spent for. */
 export type Currency = 'coin' | 'mana';
 
@@ -109,8 +128,6 @@ export interface Player {
   readonly passed: boolean;
   /** Out of the game: no port and no ship left. */
   readonly out: boolean;
-  /** True once the faction action has been used this year. */
-  readonly factionActionUsed: boolean;
   readonly hand: readonly Card[];
   /** The draw pile, top first. */
   readonly deck: readonly Card[];
@@ -176,6 +193,8 @@ export interface YearEnd {
   readonly revealed: ObjectiveId | null;
   /** What the sea had in store for the player, if the game goes on. */
   readonly event: EventRecord | null;
+  /** Coins left over at the year's end, traded for mana: two coins for one. */
+  readonly exchange: { readonly coins: number; readonly mana: number } | null;
   /** The Sleeper's turn, if the game goes on. */
   readonly mythos: Mythos | null;
 }
@@ -248,10 +267,13 @@ export interface Game {
   readonly claims: readonly Claim[];
   readonly nextShipId: number;
   readonly nextCardId: number;
-  /** The cards for sale, face up. */
-  readonly market: readonly Card[];
-  /** The market's face-down cards, next first. */
-  readonly supply: readonly Card[];
+  /** The cards and technologies for sale, face up. */
+  readonly market: readonly Ware[];
+  /**
+   * The market's face-down pile, next first. A technology the player could not buy is passed over when cards are
+   * turned, and stays where it is until they could.
+   */
+  readonly supply: readonly Ware[];
   /** Players still buying this market. */
   readonly shopping: readonly PlayerId[];
   /** Wards face up, in the order they were turned. Sealed and broken ones stay, to be shown as such. */
@@ -274,16 +296,13 @@ export interface Game {
 
 /*
  * Troops go ashore by themselves when their ships come to an island, and fight the Drowned if they hold it. Ships that
- * sail from an island can take the player's troops there along (`carry`), as many as there is room for aboard.
+ * sail from an island can take the player's troops there along (`carry`), as many as there is room for aboard. Or the
+ * troops can be shared out exactly (`load`): the garrison where the ships start and the troops already aboard them
+ * go aboard whichever sailing ship the player says, and those put on none stay ashore.
  */
 export type Action =
   /** Any number of ships sail to one tile in reach, for one action token. */
-  | { readonly type: 'move'; readonly shipIds: readonly number[]; readonly to: Hex; readonly carry?: boolean }
-  /**
-   * The faction's special action, for one action token: a ship's special move (`shipId`, `to`), plating for a ship
-   * on `to`, or a card (`pickId`) back from the discard pile.
-   */
-  | { readonly type: 'faction'; readonly shipId?: number; readonly to?: Hex; readonly pickId?: number; readonly carry?: boolean }
+  | { readonly type: 'move'; readonly shipIds: readonly number[]; readonly to: Hex; readonly carry?: boolean; readonly load?: readonly Load[] }
   /**
    * New ships and troops in one of the player's ports, for one action token. Troops go aboard the ships there, new ones
    * included. Paid for by spending islands for their coins (`exhaust`), and coins from the purse for the rest.
@@ -302,14 +321,24 @@ export type Action =
    * Plays a 'turn' card, on a tile if it needs one, moving a ship if it sails one, and picking a card if it takes or
    * burns one. Free: the turn goes on.
    */
-  | { readonly type: 'card'; readonly cardId: number; readonly at?: Hex; readonly shipId?: number; readonly pickId?: number; readonly carry?: boolean }
+  | {
+      readonly type: 'card';
+      readonly cardId: number;
+      readonly at?: Hex;
+      readonly shipId?: number;
+      readonly pickId?: number;
+      readonly carry?: boolean;
+      readonly load?: readonly Load[];
+    }
   /** A battle card, or none, for the battle about to be fought. */
   | { readonly type: 'pledge'; readonly cardId: number | null }
   /** Sits out the rest of the year. */
   | { readonly type: 'pass' }
   /** Buys a card from the market into the discard pile, spending islands for their mana and the mana purse for the rest. */
   | { readonly type: 'buy'; readonly cardId: number; readonly exhaust: readonly Hex[] }
-  /** Buys a technology in the market, paid like a card. It is known from then on, and never goes into the deck. */
+  /**
+   * Buys a technology face up in the market, paid like a card. It is known from then on, and never goes into the deck.
+   */
   | { readonly type: 'learn'; readonly techId: TechId; readonly exhaust: readonly Hex[] }
   /** Stops buying for this year. */
   | { readonly type: 'done' }
@@ -340,6 +369,8 @@ export const OPENING_WARDS = 2;
 export const OPENING_DOOM: Record<OldOneId, number> = { ommoth: 2, armada: 0, atlantis: 2 };
 /** The Drowned standing on the island nearest the Maw when the game starts. */
 const OPENING_DROWNED = 3;
+/** Coins traded for each mana, for those left over at the end of a year. */
+export const COINS_PER_MANA = 2;
 /** How often an event at year's end is a blessing rather than a curse. */
 const BLESSING_ODDS = 0.5;
 
@@ -362,7 +393,6 @@ export function newGame(seed: number, faction: FactionId = 'lantern', foe: OldOn
     techs,
     passed: false,
     out: false,
-    factionActionUsed: false,
     hand: cards.slice(0, base.hand),
     deck: cards.slice(base.hand),
     discard: [],
@@ -376,13 +406,16 @@ export function newGame(seed: number, faction: FactionId = 'lantern', foe: OldOn
   const ports: Port[] = [{ owner: 0, hex: home }];
   const setup = deepSetup(map, home, foe, ships, ports);
 
-  const supply = marketDeck(rng, nextCardId, foe);
+  // Every technology the player does not start with is shuffled into the market's pile with the cards.
+  const deck = marketDeck(rng, nextCardId, foe);
+  const lessons = TECH_IDS.filter((id) => !techs.includes(id)).map((tech, i) => ({ id: nextCardId + deck.length + i, tech }));
+  const supply: Ware[] = rng.shuffle<Ware>([...deck, ...lessons]);
   // The first wards should take some doing: the player does not start out meeting the first.
   const order = rng.shuffle(wardsAgainst(foe));
   const board: Board = { map, ships: setup.ships, ports: setup.ports, garrisons: setup.garrisons, players, claims: [] };
   const first = Math.max(0, order.findIndex((id) => !OBJECTIVES[id].isMet(board, 0)));
   const objectives = [order[first]!, ...order.filter((_, i) => i !== first)];
-  return {
+  return fillMarket({
     map,
     year: 1,
     phase: 'sail',
@@ -395,8 +428,8 @@ export function newGame(seed: number, faction: FactionId = 'lantern', foe: OldOn
     claims: [],
     nextShipId: Math.max(...setup.ships.map((s) => s.id)) + 1,
     nextCardId: nextCardId + supply.length,
-    market: supply.slice(0, MARKET_SIZE),
-    supply: supply.slice(MARKET_SIZE),
+    market: [],
+    supply,
     shopping: [],
     revealed: objectives.slice(0, OPENING_WARDS),
     hidden: objectives.slice(OPENING_WARDS),
@@ -420,7 +453,7 @@ export function newGame(seed: number, faction: FactionId = 'lantern', foe: OldOn
     battle: null,
     yearEnd: null,
     result: null,
-  };
+  });
 }
 
 /** The wards that can bind an Old One. Silencing the Choir only means something against Ommoth. */
@@ -682,38 +715,19 @@ const unique = (hexes: readonly Hex[]): Hex[] => [...new Map(hexes.map((h) => [h
 const shipsAt = (game: Game, hex: Hex, owner?: PlayerId) =>
   game.ships.filter((s) => sameHex(s.hex, hex) && (owner === undefined || s.owner === owner));
 
-/** The faction's special action, if the active player could use it now. */
-function readyAbility(game: Game) {
-  const player = canSpend(game);
-  if (!player || player.factionActionUsed) return null;
-  return FACTIONS[player.faction].action;
-}
-
-/** Where each of the active player's ships can go, by sailing or by the faction's special move. */
-export function routes(game: Game, by: 'move' | 'faction'): Route[] {
+/** Where each of the active player's ships can sail. */
+export function routes(game: Game): Route[] {
   const player = canSpend(game);
   if (!player) return [];
   const s = stats(player);
-  let min = 1;
-  let max: number | null = null;
-  let islandsOnly = false;
-  if (by === 'faction') {
-    const special = readyAbility(game);
-    if (special?.kind !== 'sail') return [];
-    min = max = special.range;
-    islandsOnly = special.toIslands;
-  }
-  const open = game.map.tiles
-    .filter((t) => !islandsOnly || ISLANDS.has(t.terrain))
-    .map((t) => t.hex)
-    .filter((hex) => roomAt(game, hex) > 0);
+  const open = game.map.tiles.map((t) => t.hex).filter((hex) => roomAt(game, hex) > 0);
   return game.ships
     .filter((ship) => ship.owner === game.active)
     .flatMap((ship) => {
-      const far = max ?? reachOf(s, hullOf(ship));
+      const far = reachOf(s, hullOf(ship));
       return open.filter((to) => {
         const d = hexDistance(ship.hex, to);
-        return d >= min && d <= far;
+        return d >= 1 && d <= far;
       }).map((to) => ({ shipId: ship.id, to }));
     });
 }
@@ -748,27 +762,6 @@ export function carriable(game: Game, shipIds: readonly number[]): number {
     const room = leaving.filter((s) => sameHex(s.hex, hex)).reduce((r, s) => r + roomAboard(game, s), 0);
     return n + Math.min(room, garrison.count);
   }, 0);
-}
-
-/** Tiles where Brass Plating could plate a ship of the active player now. */
-export function refitSites(game: Game): Hex[] {
-  if (readyAbility(game)?.kind !== 'refit') return [];
-  return unique(game.ships.filter((s) => s.owner === game.active && !s.plated).map((s) => s.hex));
-}
-
-/** Cards Recall could bring back into the active player's hand now. */
-export function recallable(game: Game): Card[] {
-  if (readyAbility(game)?.kind !== 'recall') return [];
-  return [...game.players[game.active]!.discard];
-}
-
-/** Whether the active player could use their faction's special action now, in any way. */
-export function abilityReady(game: Game): boolean {
-  const special = readyAbility(game);
-  if (!special) return false;
-  if (special.kind === 'sail') return routes(game, 'faction').length > 0;
-  if (special.kind === 'refit') return refitSites(game).length > 0;
-  return recallable(game).length > 0;
 }
 
 /** What a bounty card pays now. */
@@ -945,39 +938,28 @@ export function isLegal(game: Game, action: Action): boolean {
     if (action.type === 'learn') {
       return (
         Array.isArray(action.exhaust) &&
+        game.market.some((w) => isTech(w) && w.tech === action.techId) &&
         techLock(game, player.id, action.techId) === null &&
         paymentProblem(game, player.id, action.exhaust, techCost(player, action.techId), 'mana') === null
       );
     }
     if (action.type !== 'buy') return false;
-    const card = game.market.find((c) => c.id === action.cardId);
+    const card = game.market.find((c): c is Card => c.id === action.cardId && !isTech(c));
     return !!card && Array.isArray(action.exhaust) && paymentProblem(game, player.id, action.exhaust, priceOf(player, card.kind), 'mana') === null;
   }
   if ('carry' in action && action.carry !== undefined && typeof action.carry !== 'boolean') return false;
+  if ('load' in action && action.load !== undefined && !Array.isArray(action.load)) return false;
   switch (action.type) {
     case 'move': {
       const { shipIds, to } = action;
-      const able = routes(game, 'move').filter((r) => sameHex(r.to, to));
+      const able = routes(game).filter((r) => sameHex(r.to, to));
       return (
         shipIds.length > 0 &&
         new Set(shipIds).size === shipIds.length &&
         shipIds.length <= roomAt(game, to) &&
-        shipIds.every((id) => able.some((r) => r.shipId === id))
+        shipIds.every((id) => able.some((r) => r.shipId === id)) &&
+        (!action.load || loadProblem(game, shipIds, action.load) === null)
       );
-    }
-    case 'faction': {
-      const special = readyAbility(game);
-      if (!special) return false;
-      if (special.kind === 'sail') {
-        return routes(game, 'faction').some((r) => r.shipId === action.shipId && !!action.to && sameHex(r.to, action.to));
-      }
-      if (special.kind === 'refit') {
-        if (!includesHex(refitSites(game), action.to)) return false;
-        if (action.shipId === undefined) return true;
-        const ship = game.ships.find((s) => s.id === action.shipId);
-        return !!ship && ship.owner === player.id && !ship.plated && sameHex(ship.hex, action.to!);
-      }
-      return recallable(game).some((c) => c.id === action.pickId);
     }
     case 'build': {
       const { at, ships, troops, exhaust } = action;
@@ -995,6 +977,7 @@ export function isLegal(game: Game, action: Action): boolean {
         if (CARDS[card.kind].effect?.sail) {
           const ok = cardRoutes(game, player.id, card).some((r) => r.shipId === action.shipId && sameHex(r.to, action.at!));
           if (!ok) return false;
+          if (action.load && loadProblem(game, [action.shipId!], action.load) !== null) return false;
         }
       }
       const picks = cardPicks(game, player.id, card);
@@ -1044,25 +1027,8 @@ export function applyAction(before: Game, action: Action): Game {
   switch (action.type) {
     case 'move': {
       const spent = updatePlayer(game, me, spend);
-      const boarded = action.carry ? takeAlong(spent, action.shipIds) : spent;
+      const boarded = embark(spent, action.shipIds, action);
       return arrive(sail(boarded, action.shipIds, action.to), action.to, true);
-    }
-    case 'faction': {
-      const special = FACTIONS[game.players[me]!.faction].action;
-      const used = updatePlayer(game, me, (p) => ({ ...spend(p), factionActionUsed: true }));
-      if (special.kind === 'sail') {
-        const boarded = action.carry ? takeAlong(used, [action.shipId!]) : used;
-        const moved = sail(boarded, [action.shipId!], action.to!);
-        return arrive(gain(moved, me, special.levy), action.to!, true);
-      }
-      if (special.kind === 'refit') {
-        const ship = game.ships.find((s) => s.id === action.shipId) ?? shipsAt(game, action.to!, me).find((s) => !s.plated)!;
-        return endTurn({ ...used, ships: used.ships.map((s) => (s.id === ship.id ? { ...s, plated: true } : s)) });
-      }
-      return endTurn(updatePlayer(used, me, (p) => {
-        const card = p.discard.find((c) => c.id === action.pickId)!;
-        return { ...p, discard: p.discard.filter((c) => c !== card), hand: [...p.hand, card] };
-      }));
     }
     case 'build': {
       const { at, ships, troops, exhaust } = action;
@@ -1155,6 +1121,96 @@ function takeAlong(game: Game, shipIds: readonly number[]): Game {
     next = board(next, me, next.ships.filter((s) => shipIds.includes(s.id) && sameHex(s.hex, hex)), garrison.count - captains, captains);
     const moved = totalTroops(next, hex, me) - before;
     next = setGarrison(next, hex, me, garrison.count - moved, captains - (totalCaptains(next, hex, me) - led));
+  }
+  return next;
+}
+
+/** Troops go aboard ships about to sail: as the player shared them out, or the garrison where they start if asked. */
+function embark(game: Game, shipIds: readonly number[], how: { readonly carry?: boolean; readonly load?: readonly Load[] }): Game {
+  if (how.load) return stow(game, shipIds, how.load);
+  return how.carry ? takeAlong(game, shipIds) : game;
+}
+
+/** The troops sailing ships could share out on one tile, captains among them. */
+export interface Muster {
+  readonly hex: Hex;
+  /** The sailing ships there. */
+  readonly ships: readonly Ship[];
+  readonly troops: number;
+  readonly captains: number;
+  /** Whether troops put on no ship can stay ashore there: on an island nobody else holds. */
+  readonly ashore: boolean;
+}
+
+/**
+ * The troops ships could share out where they start, by tile: the troops aboard the sailing ships there, and the
+ * player's garrison, where any put on no ship could go ashore again.
+ */
+export function musters(game: Game, shipIds: readonly number[], player: PlayerId = game.active): Muster[] {
+  const leaving = game.ships.filter((s) => s.owner === player && shipIds.includes(s.id));
+  return unique(leaving.map((s) => s.hex)).map((hex) => {
+    const ships = leaving.filter((s) => sameHex(s.hex, hex));
+    const garrison = garrisonAt(game, hex);
+    const ashore =
+      isIslandAt(game.map, hex) &&
+      (!garrison || garrison.owner === player) &&
+      !shipsAt(game, hex).some((s) => s.owner !== player);
+    // The garrison joins in only where troops could be left ashore again.
+    const held = ashore ? garrison : undefined;
+    return {
+      hex,
+      ships,
+      troops: ships.reduce((n, s) => n + s.troops, 0) + (held?.count ?? 0),
+      captains: ships.reduce((n, s) => n + (s.captains ?? 0), 0) + (held?.captains ?? 0),
+      ashore,
+    };
+  });
+}
+
+/** Why the troops cannot be shared out among these sailing ships so, or null if they can. */
+export function loadProblem(game: Game, shipIds: readonly number[], load: readonly Load[], player: PlayerId = game.active): string | null {
+  const ids = load.map((l) => l.shipId);
+  if (new Set(ids).size !== ids.length || !ids.every((id) => shipIds.includes(id))) return 'Only the ships that sail can take troops.';
+  for (const l of load) {
+    const captains = l.captains ?? 0;
+    if (![l.troops, captains].every((n) => Number.isInteger(n) && n >= 0) || captains > l.troops) return 'That is no way to count troops.';
+    const ship = game.ships.find((s) => s.id === l.shipId)!;
+    if (l.troops > holdOfShip(game, ship)) return 'There is no room aboard for that many troops.';
+  }
+  for (const muster of musters(game, shipIds, player)) {
+    const loads = load.filter((l) => muster.ships.some((s) => s.id === l.shipId));
+    const troops = loads.reduce((n, l) => n + l.troops, 0);
+    const captains = loads.reduce((n, l) => n + (l.captains ?? 0), 0);
+    if (captains > muster.captains || troops - captains > muster.troops - muster.captains) return 'Those troops are not there.';
+    if (troops < muster.troops && !muster.ashore) return 'Every troop must go aboard a ship: there is nowhere ashore to leave them.';
+  }
+  return null;
+}
+
+/**
+ * Shares out the troops where ships start, as `load` says: each sailing ship takes what it is given, a ship left out
+ * takes none, and the rest go ashore, holding the island for the player.
+ */
+function stow(game: Game, shipIds: readonly number[], load: readonly Load[]): Game {
+  const me = game.active;
+  let next = game;
+  for (const muster of musters(game, shipIds, me)) {
+    const given = new Map(muster.ships.map((s) => [s.id, load.find((l) => l.shipId === s.id) ?? { shipId: s.id, troops: 0 }]));
+    next = {
+      ...next,
+      ships: next.ships.map((s) => {
+        const l = given.get(s.id);
+        if (!l) return s;
+        const { captains: _, ...rest } = s;
+        return (l.captains ?? 0) > 0 ? { ...rest, troops: l.troops, captains: l.captains } : { ...rest, troops: l.troops };
+      }),
+    };
+    const aboard = [...given.values()];
+    const troops = muster.troops - aboard.reduce((n, l) => n + l.troops, 0);
+    const captains = muster.captains - aboard.reduce((n, l) => n + (l.captains ?? 0), 0);
+    if (!muster.ashore) continue;
+    next = setGarrison(next, muster.hex, me, troops, captains);
+    if (troops > 0) next = claim(next, muster.hex, me);
   }
   return next;
 }
@@ -1314,7 +1370,7 @@ function playCard(before: Game, action: Extract<Action, { type: 'card' }>): Game
     game = updatePlayer({ ...game, nextCardId: game.nextCardId + curses.length }, me, (p) => ({ ...p, discard: [...p.discard, ...curses] }));
   }
   if (game.result) return game;
-  if (effect.sail) return arrive(sail(action.carry ? takeAlong(game, [shipId!]) : game, [shipId!], at!), at!, false);
+  if (effect.sail) return arrive(sail(embark(game, [shipId!], action), [shipId!], at!), at!, false);
   if (effect.ship) return arrive(launch(game, me, at!), at!, false);
   // Troops raised on an island go ashore at once.
   if (effect.troops) return land(game, at!, 'on');
@@ -1568,7 +1624,7 @@ function endYear(game: Game): Game {
   const sealed = hero.out ? [] : open.filter((id) => OBJECTIVES[id].isMet(game, hero.id));
   let next = updatePlayer(game, hero.id, (p) => ({ ...p, scored: [...p.scored, ...sealed] }));
   const report = { year: game.year, sealed };
-  const last = { broken: [], revealed: null, event: null, mythos: null };
+  const last = { broken: [], revealed: null, event: null, exchange: null, mythos: null };
   if (victoryPoints(next.players[0]!) >= WIN_POINTS) return { ...next, result: { winner: hero.id, by: 'wards' }, yearEnd: { ...report, ...last } };
   if (game.deep.awake) return { ...next, result: { winner: null, by: 'awakened' }, yearEnd: { ...report, ...last } };
 
@@ -1579,6 +1635,14 @@ function endYear(game: Game): Game {
 
   let event: EventRecord | null = null;
   if (next.ships.some((s) => s.owner === hero.id)) [next, event] = tellTale(next, hero.id);
+
+  // Coins left over are traded for mana, two for one, ready for the market.
+  const leftover = next.players[hero.id]!.coins;
+  const traded = Math.floor(leftover / COINS_PER_MANA);
+  if (traded > 0) {
+    next = updatePlayer(next, hero.id, (p) => ({ ...p, coins: p.coins - traded * COINS_PER_MANA, mana: p.mana + traded }));
+  }
+  const exchange = traded > 0 ? { coins: traded * COINS_PER_MANA, mana: traded } : null;
 
   // Shipwrights patch every hull: the player's ships are whole again.
   next = { ...next, ships: next.ships.map((ship) => (ship.owner !== DEEP && ship.hp !== undefined ? mended(ship) : ship)) };
@@ -1593,11 +1657,10 @@ function endYear(game: Game): Game {
       discard: [...p.discard, ...p.played, ...p.hand],
       played: [],
       passed: p.out,
-      factionActionUsed: false,
         tokens: { ...p.tokens, fleet: s.fleet },
     };
   });
-  const after = sinkOldest({ ...next, players });
+  const after = fillMarket(sinkOldest({ ...next, players }));
   return {
     ...after,
     year,
@@ -1607,7 +1670,7 @@ function endYear(game: Game): Game {
     revealed: revealed ? [...next.revealed, revealed] : next.revealed,
     hidden: revealed ? next.hidden.slice(1) : next.hidden,
     deadlines: revealed ? { ...next.deadlines, [revealed]: year + WARD_YEARS - 1 } : next.deadlines,
-    yearEnd: { ...report, broken, revealed, event, mythos },
+    yearEnd: { ...report, broken, revealed, event, exchange, mythos },
   };
 }
 
@@ -2115,7 +2178,7 @@ function tellTale(game: Game, hero: PlayerId): [Game, EventRecord] {
       return record(after, `${CARDS[effect.kind].name} goes into your discard pile.`);
     }
     case 'market': {
-      const dearest = [...game.market].sort((a, b) => CARDS[b.kind].cost - CARDS[a.kind].cost)[0];
+      const dearest = game.market.filter((w): w is Card => !isTech(w)).sort((a, b) => CARDS[b.kind].cost - CARDS[a.kind].cost)[0];
       if (!dearest) return record(game, 'But the market is empty, and the gift is only a song.');
       const after = updatePlayer(restock(game, dearest.id), hero, (p) => ({ ...p, discard: [...p.discard, dearest] }));
       return record(after, `${CARDS[dearest.kind].name} goes into your discard pile, free.`);
@@ -2123,23 +2186,43 @@ function tellTale(game: Game, hero: PlayerId): [Game, EventRecord] {
   }
 }
 
-/** Takes a card out of the market and turns the next one face up at the end, so the oldest cards come first. */
-function restock(game: Game, cardId: number): Game {
-  const market = game.market.filter((c) => c.id !== cardId);
-  if (game.supply.length > 0) market.push(game.supply[0]!);
-  return { ...game, market, supply: game.supply.slice(1) };
+/** Whether a ware could come face up for the player: any card, or a technology they could buy. */
+const forSale = (game: Game, ware: Ware): boolean => !isTech(ware) || techLock(game, 0, ware.tech) === null;
+
+/**
+ * Turns cards face up until the market is full, the oldest first in the row. A technology the player could not buy is
+ * passed over and left in the pile; one face up that they no longer could goes back under it.
+ */
+function fillMarket(game: Game): Game {
+  const market = game.market.filter((w) => forSale(game, w));
+  const supply = [...game.supply, ...game.market.filter((w) => !forSale(game, w))];
+  while (market.length < MARKET_SIZE) {
+    const next = supply.findIndex((w) => forSale(game, w));
+    if (next < 0) break;
+    market.push(...supply.splice(next, 1));
+  }
+  return { ...game, market, supply };
 }
 
-/** Each year the oldest cards nobody bought sink out of the market, and new ones are turned. */
+/** Takes a ware out of the market and turns the next one face up at the end, so the oldest come first. */
+const restock = (game: Game, wareId: number): Game => fillMarket({ ...game, market: game.market.filter((c) => c.id !== wareId) });
+
+/**
+ * Each year the oldest cards nobody bought sink out of the market, and new ones are turned. A technology is not lost:
+ * it goes back under the pile.
+ */
 const SUNK_EACH_YEAR = 1;
 function sinkOldest(game: Game): Game {
   let next = game;
-  for (const card of game.market.slice(0, Math.min(SUNK_EACH_YEAR, game.supply.length))) next = restock(next, card.id);
+  for (const ware of game.market.slice(0, Math.min(SUNK_EACH_YEAR, game.supply.length))) {
+    next = restock(next, ware.id);
+    if (isTech(ware)) next = { ...next, supply: [...next.supply, ware] };
+  }
   return next;
 }
 
 function buy(game: Game, cardId: number, exhaust: readonly Hex[]): Game {
-  const card = game.market.find((c) => c.id === cardId)!;
+  const card = game.market.find((c): c is Card => c.id === cardId && !isTech(c))!;
   const paid = pay(game, game.active, exhaust, priceOf(game.players[game.active]!, card.kind), 'mana');
   const bought = updatePlayer(restock(paid, cardId), game.active, (p) => ({ ...p, discard: [...p.discard, card] }));
   return nextShopper({ ...bought, turn: bought.turn + 1 });
@@ -2150,12 +2233,15 @@ function buy(game: Game, cardId: number, exhaust: readonly Hex[]): Game {
  * Ledgers' card, starts with the year the market opens.
  */
 function learn(game: Game, techId: TechId, exhaust: readonly Hex[]): Game {
+  const ware = game.market.find((w) => isTech(w) && w.tech === techId)!;
   const paid = pay(game, game.active, exhaust, techCost(game.players[game.active]!, techId), 'mana');
   const learned = updatePlayer(paid, game.active, (p) => {
     const next = { ...p, techs: [...p.techs, techId] };
     return { ...next, tokens: { ...next.tokens, fleet: stats(next).fleet } };
   });
-  return nextShopper({ ...learned, turn: learned.turn + 1 });
+  // Knowing it may open others of its faction to the player, so the market is filled after it is learned.
+  const restocked = restock(learned, ware.id);
+  return nextShopper({ ...restocked, turn: restocked.turn + 1 });
 }
 
 const leaveMarket = (game: Game): Game =>

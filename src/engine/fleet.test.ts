@@ -81,7 +81,7 @@ describe('hulls', () => {
 
   it('sail as far as their hull reaches: a clipper two tiles, three with the Wisp Compass', () => {
     const game = withShips(start, [0, CENTER, { hull: 'clipper' }], [0, CENTER, { hull: 'sloop' }]);
-    const far = (g: Game, id: number) => Math.max(...routes(g, 'move').filter((r) => r.shipId === id).map((r) => hexDistance(r.to, CENTER)));
+    const far = (g: Game, id: number) => Math.max(...routes(g).filter((r) => r.shipId === id).map((r) => hexDistance(r.to, CENTER)));
     expect([far(game, 1), far(game, 2)]).toEqual([2, 1]);
     const compass = edit(game, { techs: ['winds', 'charts', 'compass'] });
     expect([far(compass, 1), far(compass, 2)]).toEqual([3, 2]);
@@ -264,8 +264,9 @@ describe('Atlantis’ Fate', () => {
     const game = newGame(12, 'lantern', 'atlantis');
     expect(game.deep.foundering).toHaveLength(1);
     expect(game.ships.some((s) => s.horror === 'tidecaller')).toBe(true);
-    expect(game.supply.concat(game.market).filter((c) => c.kind === 'breakwater')).toHaveLength(2);
-    expect(newGame(12).supply.concat(newGame(12).market).some((c) => c.kind === 'breakwater')).toBe(false);
+    const kinds = (g: Game) => g.supply.concat(g.market).flatMap((c) => ('kind' in c ? [c.kind] : []));
+    expect(kinds(game).filter((k) => k === 'breakwater')).toHaveLength(2);
+    expect(kinds(newGame(12)).some((k) => k === 'breakwater')).toBe(false);
   });
 
   it('calls the tide where a Tidecaller stands on an unguarded island: first it founders, then it drowns', () => {

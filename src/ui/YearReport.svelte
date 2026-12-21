@@ -3,6 +3,7 @@
   import type { YearEnd } from '../engine/game';
   import { OBJECTIVES } from '../engine/objectives';
   import { BROKEN_WARD_ICON, doomEye, WARD_ICON } from '../render/deep';
+  import { COIN_ICON, MANA_ICON } from '../render/icons';
 
   interface Props {
     report: YearEnd;
@@ -21,7 +22,10 @@
 </script>
 
 <h2>The end of year <span class="num">{report.year}</span></h2>
-<p>Every ward you meet is sealed. Islands spent this year are ready again once the market closes.</p>
+<p>
+  Every ward you meet is sealed, and coins left over are traded for mana, two for one. Islands spent this year are ready
+  again once the market closes.
+</p>
 
 <ul>
   {#each report.sealed as id (id)}
@@ -104,6 +108,18 @@
   </section>
 {/if}
 
+{#if report.exchange}
+  {@const { coins, mana } = report.exchange}
+  <p class="exchange">
+    <svg viewBox="0 0 48 48" aria-hidden="true">{@html COIN_ICON}</svg>
+    <span>
+      <span class="num">{coins}</span> coins left over are traded for <span class="num">{mana}</span> mana, kept for the
+      market.
+    </span>
+    <svg viewBox="0 0 48 48" aria-hidden="true">{@html MANA_ICON}</svg>
+  </p>
+{/if}
+
 {#if report.revealed}
   <section>
     <h3>A ward is found</h3>
@@ -120,6 +136,16 @@
 </button>
 
 <style>
+  .exchange {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 12px;
+  }
+  .exchange svg {
+    flex: none;
+    width: 30px;
+  }
   h2,
   h3,
   p {

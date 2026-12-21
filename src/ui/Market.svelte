@@ -1,37 +1,26 @@
-<script lang="ts" module>
-  import type { TechId } from '../engine/tech';
-
-  /** A technology the player does not know yet. */
-  export interface TechOffer {
-    readonly id: TechId;
-    /** In mana, for this player. */
-    readonly cost: number;
-    /** Why the player cannot buy it whatever they pay, or null. */
-    readonly lock: string | null;
-  }
-</script>
-
 <script lang="ts">
   import { tick } from 'svelte';
   import { flip } from 'svelte/animate';
   import { scale } from 'svelte/transition';
-  import { CARDS, type Card, type CardKind } from '../engine/cards';
-  import { FACTION_IDS, FACTIONS } from '../engine/factions';
-  import { FOOTING_NEEDED, LEVEL_NAMES, TECHS } from '../engine/tech';
+  import { CARDS, type CardKind } from '../engine/cards';
+  import { FACTIONS } from '../engine/factions';
+  import { isTech, type Ware } from '../engine/game';
+  import { FOOTING_NEEDED, LEVEL_NAMES, TECHS, type TechId } from '../engine/tech';
   import { drawCard, drawTech } from '../render/cards';
   import { MANA_ICON } from '../render/icons';
   import PayPicker, { type Isle } from './PayPicker.svelte';
 
   interface Props {
-    cards: readonly Card[];
-    /** Every technology the player does not know, by faction and level. */
-    techs: readonly TechOffer[];
+    /** The cards and technologies for sale, face up. */
+    wares: readonly Ware[];
     /** Mana kept from cards, which pays whatever the islands leave. */
     mana: number;
     /** The player's islands not yet spent this year. */
     islands: readonly Isle[];
     /** What a card costs the player, in mana. */
     price: (kind: CardKind) => number;
+    /** What a technology costs the player, in mana. */
+    techPrice: (id: TechId) => number;
     /** The best islands to spend for a cost, or null if it cannot be paid. */
     suggest: (cost: number) => string[] | null;
     /** Why a cost cannot be paid with these islands and the kept mana, or null. */
@@ -42,51 +31,44 @@
     onlearn: (techId: TechId, keys: readonly string[]) => void;
     ondone: () => void;
   }
-  let { cards, techs, mana, islands, price, suggest, problem, news, onbuy, onlearn, ondone }: Props = $props();
+  let { wares, mana, islands, price, techPrice, suggest, problem, news, onbuy, onlearn, ondone }: Props = $props();
 
-  /** What is chosen: a card by id, or a technology. */
-  type Pick = { readonly kind: 'card'; readonly id: number } | { readonly kind: 'tech'; readonly id: TechId };
-  let choice = $state<Pick | null>(null);
-  /** The chosen card or technology; the first card if it was sold, or the first technology if no card is left. */
-  const chosen = $derived.by((): Pick | null => {
-    if (choice?.kind === 'card' && cards.some((c) => c.id === choice!.id)) return choice;
-    if (choice?.kind === 'tech' && techs.some((t) => t.id === choice!.id)) return choice;
-    if (cards[0]) return { kind: 'card', id: cards[0].id };
-    return techs[0] ? { kind: 'tech', id: techs[0].id } : null;
-  });
-  const keyOf = (p: Pick) => `${p.kind}:${p.id}`;
-  const isChosen = (p: Pick) => chosen !== null && keyOf(chosen) === keyOf(p);
-  const chosenCard = $derived(chosen?.kind === 'card' ? cards.find((c) => c.id === chosen.id)! : null);
-  const chosenTech = $derived(chosen?.kind === 'tech' ? techs.find((t) => t.id === chosen.id)! : null);
-  const cost = $derived(chosenCard ? price(chosenCard.kind) : chosenTech ? chosenTech.cost : 0);
+  const costOf = (w: Ware) => (isTech(w) ? techPrice(w.tech) : price(w.kind));
+  const nameOf = (w: Ware) => (isTech(w) ? TECHS[w.tech].name : CARDS[w.kind].name);
+
+  /** The ware chosen by id; the first if it was sold. */
+  let choice = $state<number | null>(null);
+  const chosen = $derived(wares.find((w) => w.id === choice) ?? wares[0] ?? null);
+  const cost = $derived(chosen ? costOf(chosen) : 0);
   /** Mana in the islands: with the mana kept, what the player could spend on cards this year. */
   const islandMana = $derived(islands.reduce((n, i) => n + i.mana, 0));
   const affords = (c: number) => suggest(c) !== null;
 
-  /** Technologies left to buy, by faction. */
-  const byFaction = $derived(
-    FACTION_IDS.map((f) => ({ faction: f, offers: techs.filter((t) => TECHS[t.id].faction === f) })).filter((g) => g.offers.length > 0),
-  );
-
-  /** The islands to spend on the chosen card: the best way to pay, until the player picks otherwise. */
-  let picked = $state<{ key: string; keys: string[] } | null>(null);
+  /** The islands to spend on the chosen ware: the best way to pay, until the player picks otherwise. */
+  let picked = $state<{ id: number; keys: string[] } | null>(null);
   const keys = $derived.by(() => {
     if (!chosen) return [];
-    return picked?.key === keyOf(chosen) ? picked.keys : (suggest(cost) ?? islands.filter((i) => i.mana > 0).map((i) => i.key));
+    return picked?.id === chosen.id ? picked.keys : (suggest(cost) ?? islands.filter((i) => i.mana > 0).map((i) => i.key));
   });
-  const why = $derived(chosenTech?.lock ?? (chosen ? problem(cost, keys) : null));
+  const why = $derived(chosen ? problem(cost, keys) : null);
 
-  /** The chosen card's details, brought into view when the player picks one further down the market. */
+  /** The chosen ware's details, brought into view when the player picks one further down the market. */
   let detail = $state<HTMLElement>();
-  async function choose(p: Pick) {
-    choice = p;
+  async function choose(id: number) {
+    choice = id;
     await tick();
     detail?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
   function toggle(key: string) {
     if (!chosen) return;
-    picked = { key: keyOf(chosen), keys: keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key] };
+    picked = { id: chosen.id, keys: keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key] };
+  }
+
+  function buy() {
+    if (!chosen) return;
+    if (isTech(chosen)) onlearn(chosen.tech, keys);
+    else onbuy(chosen.id, keys);
   }
 </script>
 
@@ -95,7 +77,9 @@
   The sea’s black market: cursed gold, ghost crews and drowned books. Cards are bought with <b>mana</b> only: the mana of
   your islands, and mana kept from cards for the rest. Coins never buy cards. Cards you buy go to your discard pile, and
   reach your hand once your deck runs out and is shuffled. A <b>pact</b> raises doom when played; <b>cursed</b> treasure
-  leaves a Cursed Doubloon in your deck. Each year the oldest card nobody bought sinks out of the market.
+  leaves a Cursed Doubloon in your deck. <b>Technologies</b> come up among the cards, five mana each, and are known for
+  good once bought; only those open to you ever come face up. Each year the oldest card nobody bought sinks out of the
+  market.
 </p>
 {#if news}<p class="news">{news}</p>{/if}
 
@@ -107,103 +91,54 @@
 </div>
 
 <ul class="row" aria-label="Cards for sale">
-  {#each cards as card (card.id)}
-    {@const c = price(card.kind)}
+  {#each wares as ware (ware.id)}
+    {@const c = costOf(ware)}
     <li animate:flip={{ duration: 260 }} out:scale={{ duration: 220, start: 1.25, opacity: 0 }}>
       <button
         class="card"
-        class:chosen={isChosen({ kind: 'card', id: card.id })}
+        class:chosen={chosen?.id === ware.id}
         class:dear={!affords(c)}
-        aria-pressed={isChosen({ kind: 'card', id: card.id })}
-        aria-label="{CARDS[card.kind].name}, costs {c} mana"
-        onclick={() => choose({ kind: 'card', id: card.id })}
+        aria-pressed={chosen?.id === ware.id}
+        aria-label="{nameOf(ware)}{isTech(ware) ? ', a technology' : ''}, costs {c} mana"
+        onclick={() => choose(ware.id)}
       >
-        <svg viewBox="0 0 100 170" aria-hidden="true">{@html drawCard(card)}</svg>
+        <svg viewBox="0 0 100 170" aria-hidden="true">{@html isTech(ware) ? drawTech(ware.tech) : drawCard(ware)}</svg>
         <span class="cost num">{c}</span>
       </button>
     </li>
   {/each}
 </ul>
 
-{#if byFaction.length > 0}
-  <h3 class="techs-title">Technologies</h3>
-  <p class="techs-note">
-    Always for sale, and known for good once bought: a technology never goes into your deck. A level II technology needs
-    a footing in its faction first: one of its technologies, or an island holding one of its relics.
-  </p>
-  <div class="groups">
-    {#each byFaction as group (group.faction)}
-      <div class="group">
-        <h4>{FACTIONS[group.faction].name}</h4>
-        <ul class="row small" aria-label="Technologies of {FACTIONS[group.faction].name}">
-          {#each group.offers as offer (offer.id)}
-            <li animate:flip={{ duration: 260 }} out:scale={{ duration: 220, start: 1.25, opacity: 0 }}>
-              <button
-                class="card"
-                class:chosen={isChosen({ kind: 'tech', id: offer.id })}
-                class:dear={!affords(offer.cost)}
-                class:locked={offer.lock !== null}
-                aria-pressed={isChosen({ kind: 'tech', id: offer.id })}
-                aria-label="{TECHS[offer.id].name}, level {TECHS[offer.id].level}, costs {offer.cost} mana{offer.lock ? ', locked' : ''}"
-                onclick={() => choose({ kind: 'tech', id: offer.id })}
-              >
-                <svg viewBox="0 0 100 170" aria-hidden="true">{@html drawTech(offer.id)}</svg>
-                <span class="cost num">{offer.cost}</span>
-                {#if offer.lock}
-                  <svg class="lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
-                {/if}
-              </button>
-            </li>
-          {/each}
-        </ul>
-      </div>
-    {/each}
-  </div>
-{/if}
-
-{#if chosenCard}
-  {@const info = CARDS[chosenCard.kind]}
+{#if chosen}
   <section aria-live="polite" bind:this={detail}>
-    <h3>{info.name}</h3>
-    <p>{info.text}</p>
-    {#if info.affinity || info.rare}
+    {#if isTech(chosen)}
+      {@const tech = TECHS[chosen.tech]}
+      <h3>{tech.name}</h3>
+      <p>{tech.text}</p>
       <p class="suits">
-        {info.rare ? 'Rare: only a few come to market each game.' : ''}
-        {info.affinity ? `In the way of ${FACTIONS[info.affinity].name}.` : ''}
+        A level {LEVEL_NAMES[tech.level]} technology of {FACTIONS[tech.faction].name}, known for good once bought: it never
+        goes into your deck.
+        {FOOTING_NEEDED[tech.level] > 0 ? 'Open to you through your footing in their ways.' : ''}
       </p>
+    {:else}
+      {@const info = CARDS[chosen.kind]}
+      <h3>{info.name}</h3>
+      <p>{info.text}</p>
+      {#if info.affinity || info.rare}
+        <p class="suits">
+          {info.rare ? 'Rare: only a few come to market each game.' : ''}
+          {info.affinity ? `In the way of ${FACTIONS[info.affinity].name}.` : ''}
+        </p>
+      {/if}
     {/if}
     {#if cost > 0}
       <PayPicker currency="mana" {cost} purse={mana} {islands} chosen={keys} problem={why} ontoggle={toggle} />
     {/if}
-    <button class="buy" disabled={why !== null} onclick={() => onbuy(chosenCard.id, keys)}>
+    <button class="buy" disabled={why !== null} onclick={buy}>
       {#if !affords(cost)}
         Costs <span class="num">{cost}</span> mana: more than you have
       {:else}
-        Buy for <span class="num">{cost}</span> mana
-      {/if}
-    </button>
-  </section>
-{:else if chosenTech}
-  {@const tech = TECHS[chosenTech.id]}
-  <section aria-live="polite" bind:this={detail}>
-    <h3>{tech.name}</h3>
-    <p>{tech.text}</p>
-    <p class="suits">
-      A level {LEVEL_NAMES[tech.level]} technology of {FACTIONS[tech.faction].name}.
-      {FOOTING_NEEDED[tech.level] > 0 ? 'It needs a footing in their ways: one of their technologies, or an island with one of their relics.' : 'Anyone may buy it.'}
-    </p>
-    {#if chosenTech.lock}
-      <p class="problem" role="alert">{chosenTech.lock}</p>
-    {:else}
-      <PayPicker currency="mana" {cost} purse={mana} {islands} chosen={keys} problem={why} ontoggle={toggle} />
-    {/if}
-    <button class="buy" disabled={why !== null} onclick={() => onlearn(chosenTech.id, keys)}>
-      {#if chosenTech.lock}
-        Not open to you yet
-      {:else if !affords(cost)}
-        Costs <span class="num">{cost}</span> mana: more than you have
-      {:else}
-        Learn for <span class="num">{cost}</span> mana
+        {isTech(chosen) ? 'Learn' : 'Buy'} for <span class="num">{cost}</span> mana
       {/if}
     </button>
   </section>
@@ -249,49 +184,6 @@
   }
   .plus {
     opacity: 0.7;
-  }
-  .techs-title {
-    margin-top: 18px;
-  }
-  .techs-note {
-    font-size: 0.95rem;
-    opacity: 0.8;
-  }
-  .groups {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-    gap: 0 14px;
-  }
-  .row.small {
-    grid-template-columns: repeat(auto-fill, minmax(50px, 1fr));
-    gap: 6px;
-    margin-top: 8px;
-  }
-  h4 {
-    margin: 12px 0 0;
-    font-size: 1.05rem;
-    font-weight: 400;
-    opacity: 0.85;
-  }
-  .card.locked svg:first-child {
-    filter: grayscale(0.8) brightness(0.55);
-  }
-  .card .lock {
-    position: absolute;
-    left: 50%;
-    top: 46%;
-    width: 20px;
-    padding: 3px;
-    border-radius: 50%;
-    background: #0d1226c0;
-    transform: translate(-50%, -50%);
-    fill: none;
-    stroke: #f7e6d3;
-    stroke-width: 2;
-    stroke-linecap: round;
-  }
-  .problem {
-    color: #ff9f8a;
   }
   .row {
     display: grid;

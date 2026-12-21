@@ -17,16 +17,6 @@ export const ACTION_TOKEN =
   `<path d="${spokes}" stroke-width="2.6"/><circle cx="24" cy="24" r="9.5" stroke-width="3"/>` +
   `<circle cx="24" cy="24" r="2.5" fill="#5a2f48"/></g>`;
 
-/** A coin of night-blue glass: a wisp with two chevrons, for a move of two tiles. */
-export const FACTION_TOKEN =
-  `<circle cx="24" cy="25.5" r="22" fill="#12142b"/>` +
-  `<circle cx="24" cy="23.5" r="22" fill="${PALETTE.foam}"/>` +
-  `<circle cx="24" cy="23.5" r="19.5" fill="#3d4da8"/>` +
-  `<path d="M24 4a19.5 19.5 0 0 0-19.5 19.5L24 23.5Z" fill="#5a6fd0"/><path d="M24 43a19.5 19.5 0 0 0 19.5-19.5H24Z" fill="#2b3784"/>` +
-  `<path d="M17 11c6 7 8 10 8 15a8 8 0 0 1-16 0c0-5 4-8 8-15Z" fill="${PALETTE.sun}" stroke="#12142b" stroke-width="1.6"/>` +
-  `<path d="M17 21c3 3 4 4.5 4 7a4 4 0 0 1-8 0c0-2.5 2-4 4-7Z" fill="#fff6e6"/>` +
-  `<path d="m28 16 6 8-6 8M35 16l6 8-6 8" fill="none" stroke="${PALETTE.foam}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
-
 /** Two full sails. */
 export const FLEET_ICON =
   `<path d="M22 6C18 18 12 27 5 33q9 2 17 0Z" fill="${PALETTE.shoalInner}"/>` +

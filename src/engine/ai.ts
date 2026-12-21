@@ -1,9 +1,9 @@
 import { CARDS, type Card, type CardKind } from './cards';
 import { callers, DEEP, DOOM_MAX, galleonDice, HORRORS, isLoneSloop, isWater, musterers, singers, SINGING_GROUNDS } from './deep';
-import { FACTIONS, type FactionId } from './factions';
+import type { FactionId } from './factions';
 import {
   buildCost, buildSites, canBuild, captainsLeft, cardPicks, cardRoutes, cardTargets, carriable, garrisonAt, holdOfShip,
-  islandsHeld, islandWorth, isIslandAt, payment, readyIslands, recallable, refitSites, priceOf, roomAt, routes, stats, techCost,
+  islandsHeld, islandWorth, isIslandAt, isTech, payment, readyIslands, priceOf, roomAt, routes, stats, techCost,
   techLock, toAct, troopRoom, type Action, type Claim, type Fleet, type Game, type Garrison, type PlayerId, type Port, type Ship,
 } from './game';
 import { HULL_IDS, HULLS, hullOf } from './hulls';
@@ -108,35 +108,18 @@ export function chooseAction(game: Game): Action {
   const options: { action: Action; outlook: Outlook }[] = [];
   const moveTo = (ids: readonly number[], to: Hex, carry = false): Outlook => sailOutlook(game, me, now, ids, to, carry);
   /** A sailing option, and the same with the troops ashore taken along when there are any. */
-  const sailings = (ids: readonly number[], to: Hex, action: (carry: boolean) => Action, coins = 0) => {
-    for (const carry of carriable(game, ids) > 0 ? [false, true] : [false]) {
-      const outlook = moveTo(ids, to, carry);
-      options.push({ action: action(carry), outlook: { ...outlook, coins: outlook.coins + coins } });
-    }
+  const sailings = (ids: readonly number[], to: Hex, action: (carry: boolean) => Action) => {
+    for (const carry of carriable(game, ids) > 0 ? [false, true] : [false]) options.push({ action: action(carry), outlook: moveTo(ids, to, carry) });
   };
 
   // Each ship alone, and every ship that can reach a tile together.
-  const moves = routes(game, 'move');
+  const moves = routes(game);
   for (const key of new Set(moves.map((m) => hexKey(m.to)))) {
     const here = moves.filter((m) => hexKey(m.to) === key);
     const to = here[0]!.to;
     for (const { shipId } of here) sailings([shipId], to, (carry) => ({ type: 'move', shipIds: [shipId], to, carry }));
     const all = here.map((m) => m.shipId).slice(0, roomAt(game, to));
     if (all.length > 1) sailings(all, to, (carry) => ({ type: 'move', shipIds: all, to, carry }));
-  }
-
-  const special = FACTIONS[player.faction].action;
-  for (const { shipId, to } of routes(game, 'faction')) {
-    const levy = special.kind === 'sail' ? special.levy : 0;
-    sailings([shipId], to, (carry) => ({ type: 'faction', shipId, to, carry }), levy);
-  }
-  for (const to of refitSites(game)) {
-    const ship = game.ships.find((s) => s.owner === me && !s.plated && hexKey(s.hex) === hexKey(to))!;
-    options.push({ action: { type: 'faction', shipId: ship.id, to }, outlook: { ...now, ships: game.ships.map((s) => (s === ship ? { ...s, plated: true } : s)) } });
-  }
-  const recall = bestOf(recallable(game), (c) => CARDS[c.kind].cost - (CARDS[c.kind].when === 'turn' ? 0 : 2));
-  if (recall && CARDS[recall.kind].cost >= 3) {
-    options.push({ action: { type: 'faction', pickId: recall.id }, outlook: { ...now, bonus: CARDS[recall.kind].cost * 0.6 } });
   }
 
   // A ship of any hull it knows, a coin's worth of troops, a captain, or a ship with troops; spending islands counts
@@ -237,9 +220,9 @@ const bestOf = <T>(items: readonly T[], score: (item: T) => number): T | undefin
 
 /** Cards that draw or give actions first, so the cards they bring can be played too; launching and sailing last. */
 const PLAY_ORDER: readonly CardKind[] = [
-  'tide', 'chart', 'orders', 'parley', 'souls', 'tear', 'hymnal', 'logbook', 'burn', 'index', 'wisp', 'lamplighters', 'bargain',
+  'tide', 'chart', 'orders', 'parley', 'souls', 'tear', 'candle', 'hymnal', 'logbook', 'burn', 'index', 'wisp', 'lamplighters', 'bargain',
   'atlas', 'astrolabe', 'pearl', 'codex', 'annals', 'schematics', 'sunstone', 'elder', 'trident', 'harpoon', 'rivets',
-  'levy', 'interest', 'sapphire', 'seal', 'ledger', 'charter', 'offering', 'candle', 'blackmail', 'grapnel', 'sheathing', 'boarding', 'deed',
+  'levy', 'interest', 'sapphire', 'seal', 'ledger', 'charter', 'offering', 'blackmail', 'grapnel', 'sheathing', 'boarding', 'deed',
   'shipwright', 'gate', 'passage', 'current', 'breeze',
 ];
 const rank = (kind: CardKind) => {
@@ -322,7 +305,9 @@ function chooseMarket(game: Game, me: PlayerId, luck: number): Action {
   const pays = (cost: number) => payment(game, me, cost, 'mana');
   const learning = player.techs.length < TECH_IDS.length;
   const order = TECH_ORDER[player.faction];
-  const tech = order.find((id) => techLock(game, me, id) === null && pays(techCost(player, id)));
+  // Only the technologies face up in the market can be bought.
+  const offered = game.market.flatMap((w) => (isTech(w) ? [w.tech] : []));
+  const tech = order.find((id) => offered.includes(id) && techLock(game, me, id) === null && pays(techCost(player, id)));
   const techWanted = tech ? TECHS[tech].cost + 4 - order.indexOf(tech) / 4 + (targetOf(game, me) === 'scholar' ? 4 : 0) : -Infinity;
   const wanted = (c: Card) => {
     const info = CARDS[c.kind];
@@ -337,7 +322,9 @@ function chooseMarket(game: Game, me: PlayerId, luck: number): Action {
       luck * 0.5
     );
   };
-  const affordable = game.market.filter((c) => pays(priceOf(player, c.kind))).sort((a, b) => wanted(b) - wanted(a));
+  const affordable = game.market
+    .filter((c): c is Card => !isTech(c) && !!pays(priceOf(player, c.kind)))
+    .sort((a, b) => wanted(b) - wanted(a));
   const card = affordable[0];
   if (tech && (!card || techWanted >= wanted(card))) return { type: 'learn', techId: tech, exhaust: pays(techCost(player, tech))!.exhaust };
   return card ? { type: 'buy', cardId: card.id, exhaust: pays(priceOf(player, card.kind))!.exhaust } : { type: 'done' };

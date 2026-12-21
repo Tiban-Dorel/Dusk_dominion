@@ -128,12 +128,6 @@
   </ul>
 {/if}
 
-<h3>Abilities</h3>
-{#if faction.action}
-  <p class="none"><b>{faction.action.name}</b><br />{faction.action.text}</p>
-{:else}
-  <p class="none">None yet.</p>
-{/if}
 
 <style>
   .hulls {

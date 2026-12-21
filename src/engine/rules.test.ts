@@ -5,10 +5,10 @@ import { CARDS, RARE_COUNT, type Card, type CardKind } from './cards';
 import { DEEP, HORRORS, type HorrorKind } from './deep';
 import { FACTION_IDS, type FactionId } from './factions';
 import {
-  abilityReady, applyAction, cardPicks, cardRoutes, cardTargets, carriable, holderOf, isLegal, newGame,
-  buildSites, canBuild, funds, islandWorth, payment, paymentProblem, portsOf, recallable, refitSites, routes, stats, footing,
-  priceOf, techCost, techLock, toAct,
-  type Action, type Game, type Player, type PlayerId, type Ship,
+  applyAction, cardPicks, cardRoutes, cardTargets, carriable, holderOf, isLegal, newGame,
+  buildSites, canBuild, funds, islandWorth, payment, paymentProblem, portsOf, routes, stats, footing,
+  isTech, loadProblem, priceOf, techCost, techLock, toAct,
+  type Action, type Game, type Load, type Player, type PlayerId, type Ship, type Ware,
 } from './game';
 import { CENTER, hexDistance, hexKey, hexNeighbors, type Hex } from './hex';
 import { ISLANDS } from './map';
@@ -32,6 +32,13 @@ const withShips = (game: Game, ...ships: ShipSpec[]): Game => ({
 });
 const horror = (kind: HorrorKind, hex: Hex): ShipSpec => [DEEP, hex, { horror: kind, hp: HORRORS[kind].hp }];
 const hand = (...kinds: CardKind[]): Card[] => kinds.map((kind, i) => ({ id: 100 + i, kind }));
+/** The cards in the market, technologies left out. */
+const cardsOf = (wares: readonly Ware[]): Card[] => wares.filter((w): w is Card => !isTech(w));
+/** Puts technologies face up in the market, for the player to buy. */
+const stock = (game: Game, ...techs: TechId[]): Game => ({
+  ...game,
+  market: [...game.market.filter((w) => !isTech(w) || !techs.includes(w.tech)), ...techs.map((tech, i) => ({ id: 9000 + i, tech }))],
+});
 const islandsOf = (game: Game) => game.map.tiles.filter((t) => ISLANDS.has(t.terrain)).map((t) => t.hex);
 const seaOf = (game: Game) => game.map.tiles.filter((t) => t.terrain === 'sea').map((t) => t.hex);
 const isSea = (game: Game, hex: Hex) => seaOf(game).some((h) => hexKey(h) === hexKey(hex));
@@ -159,6 +166,35 @@ describe('troops', () => {
     expect(carriable(withShips(start, [0, island]), [1])).toBe(0);
   });
 
+  it('are shared out among the sailing ships as the player says, and those on no ship stay ashore', () => {
+    const garrison = { owner: 0, hex: island, count: 3, captains: 1 };
+    const game = withShips({ ...start, garrisons: [garrison] }, [0, island, { troops: 1 }], [0, island]);
+    const move = (load: Load[]): Action => ({ type: 'move', shipIds: [1, 2], to: sea, load });
+    // Four troops in all, the captain among them: the captain and a troop aboard the second ship, two left ashore.
+    const after = applyAction(game, move([{ shipId: 2, troops: 2, captains: 1 }]));
+    expect(after.ships.map((s) => [s.troops, s.captains ?? 0])).toEqual([[0, 0], [2, 1]]);
+    expect(after.garrisons).toEqual([{ owner: 0, hex: island, count: 2 }]);
+    expect(after.claims).toEqual([{ owner: 0, hex: island, spent: false }]);
+    // Everyone off the ships and ashore, claiming the island.
+    const ashore = applyAction(withShips(start, [0, island, { troops: 2 }]), { type: 'move', shipIds: [1], to: sea, load: [] });
+    expect([ashore.ships[0]!.troops, ashore.garrisons]).toEqual([0, [{ owner: 0, hex: island, count: 2 }]]);
+    expect(ashore.claims).toEqual([{ owner: 0, hex: island, spent: false }]);
+    // Not more than are there, nor more than fit, nor a captain who is not there.
+    const crowded = { ...game, garrisons: [{ ...garrison, count: 4 }] };
+    expect(loadProblem(game, [1, 2], [{ shipId: 1, troops: 2, captains: 1 }, { shipId: 2, troops: 2 }])).toBeNull();
+    expect(loadProblem(game, [1, 2], [{ shipId: 1, troops: 2 }, { shipId: 2, troops: 2 }])).toMatch(/not there/);
+    expect(loadProblem(edit(crowded, { techs: ['marines'] }), [1, 2], [{ shipId: 1, troops: 4 }, { shipId: 2, troops: 3 }])).toMatch(/not there/);
+    expect(loadProblem(game, [1, 2], [{ shipId: 1, troops: 3 }])).toMatch(/room/);
+    expect(loadProblem(game, [1, 2], [{ shipId: 1, troops: 2, captains: 2 }])).toMatch(/not there/);
+    expect(loadProblem(game, [1], [{ shipId: 2, troops: 1 }])).toMatch(/Only the ships that sail/);
+    // At sea there is nowhere to leave anyone, so every troop must go aboard a ship that sails.
+    const afloat = withShips(start, [0, home, { troops: 2 }], [0, home]);
+    expect(isLegal(afloat, { type: 'move', shipIds: [1, 2], to: island, load: [{ shipId: 1, troops: 1 }] })).toBe(false);
+    const open = routes(afloat).find((r) => !islandsOf(start).some((h) => hexKey(h) === hexKey(r.to)))!.to;
+    const swapped = applyAction(afloat, { type: 'move', shipIds: [1, 2], to: open, load: [{ shipId: 2, troops: 2 }] });
+    expect(swapped.ships.map((s) => s.troops)).toEqual([0, 2]);
+  });
+
   it('fight the Drowned ashore, who hit one lower on their own beach, and the survivors hold the island', () => {
     const outcomes = new Set<PlayerId>();
     for (let turn = 0; turn < 60; turn++) {
@@ -238,7 +274,7 @@ describe('islands', () => {
     const manaIsle = islands.find((h) => tileAt(h).mana! >= 2)!;
     let game = endYear(edit(held(start, [manaIsle]), { coins: 0 }));
     const mana = islandWorth(game, 0, manaIsle).mana;
-    const card = game.market.find((c) => CARDS[c.kind].cost > 0 && CARDS[c.kind].cost <= mana);
+    const card = cardsOf(game.market).find((c) => CARDS[c.kind].cost > 0 && CARDS[c.kind].cost <= mana);
     if (!card) return;
     expect(isLegal(game, { type: 'buy', cardId: card.id, exhaust: [] })).toBe(false);
     game = applyAction(game, { type: 'buy', cardId: card.id, exhaust: [manaIsle] });
@@ -248,7 +284,8 @@ describe('islands', () => {
 });
 
 describe('technology', () => {
-  const market = (game: Game) => endYear(game);
+  /** The market, with every technology face up. */
+  const market = (game: Game) => stock(endYear(game), ...TECH_IDS);
   const learn = (techId: TechId, exhaust: Hex[] = []): Action => ({ type: 'learn', techId, exhaust });
 
   it('starts with the faction’s own level I technology, which the others can buy', () => {
@@ -266,7 +303,7 @@ describe('technology', () => {
   });
 
   it('is bought in the market with mana, never coins, and level II needs a footing in its faction', () => {
-    let game = market(edit(bare(), { mana: 20, coins: 50 }));
+    let game = edit(market(bare()), { mana: 20, coins: 50 });
     expect(game.phase).toBe('market');
     expect(isLegal(game, learn('winds'))).toBe(false);
     expect(techLock(game, 0, 'winds')).toMatch(/already know/);
@@ -276,15 +313,48 @@ describe('technology', () => {
     expect(isLegal(game, learn('carronades'))).toBe(false);
     game = applyAction(game, learn('compass'));
     expect(game.players[0]!.techs).toContain('compass');
-    expect([game.players[0]!.mana, game.players[0]!.coins]).toEqual([20 - 6, 50]);
+    expect([game.players[0]!.mana, game.players[0]!.coins]).toEqual([20 - 5, 50]);
+    // Once the market is turned again, a technology out of reach goes back under the pile.
+    expect(game.market.some((w) => isTech(w) && w.tech === 'carronades')).toBe(false);
     game = applyAction(game, learn('marines'));
     expect(techLock(game, 0, 'carronades')).toBeNull();
-    game = applyAction(game, learn('carronades'));
-    expect(game.players[0]!.mana).toBe(20 - 6 - 4 - 6);
+    game = applyAction(stock(game, 'carronades'), learn('carronades'));
+    expect(game.players[0]!.mana).toBe(20 - 5 - 5 - 5);
     // A full purse of coins buys nothing.
     expect(isLegal(edit(game, { mana: 0 }), learn('ledgers'))).toBe(false);
     // Never at sea.
     expect(isLegal(edit(bare(), { mana: 20 }), learn('compass'))).toBe(false);
+  });
+
+  it('is dealt from the market’s pile with the cards, and only those the player could buy come face up', () => {
+    for (let seed = 0; seed < 20; seed++) {
+      for (const faction of FACTION_IDS) {
+        const game = newGame(seed, faction);
+        const techs = [...game.market, ...game.supply].flatMap((w) => (isTech(w) ? [w.tech] : []));
+        expect(techs.sort()).toEqual(TECH_IDS.filter((id) => id !== STARTING_TECH[faction]).sort());
+        expect(game.market).toHaveLength(5);
+        for (const w of game.market) if (isTech(w)) expect(techLock(game, 0, w.tech)).toBeNull();
+      }
+    }
+    // Only what is face up can be learned.
+    const game = edit(endYear(bare()), { mana: 20 });
+    const hidden = TECH_IDS.find((id) => techLock(game, 0, id) === null && !game.market.some((w) => isTech(w) && w.tech === id))!;
+    expect(isLegal(game, learn(hidden))).toBe(false);
+    expect(isLegal(stock(game, hidden), learn(hidden))).toBe(true);
+  });
+
+  it('costs five mana, whatever its level', () => {
+    const p = bare().players[0]!;
+    for (const id of TECH_IDS) expect([TECHS[id].cost, techCost(p, id)]).toEqual([5, 5]);
+  });
+
+  it('that sinks out of the market goes back under the pile', () => {
+    const start = edit(bare(), { coins: 0 });
+    const tech = TECH_IDS.find((id) => techLock(start, 0, id) === null && id !== 'winds')!;
+    const game = { ...start, market: [{ id: 9000, tech }, ...start.market.slice(0, 4)], supply: [...start.supply] };
+    const after = endYear(game);
+    expect(after.market.some((w) => w.id === 9000)).toBe(false);
+    expect(after.supply.at(-1)).toEqual({ id: 9000, tech });
   });
 
   it('gets a footing from islands with a faction’s relic', () => {
@@ -301,7 +371,7 @@ describe('technology', () => {
     const held = { ...start, claims: [{ owner: 0, hex: relic.hex, spent: true }] };
     expect(footing(held, 0, relic.relic!)).toBe(1);
     expect(techLock(held, 0, level2)).toBeNull();
-    const game = market(edit(held, { mana: 6 }));
+    const game = market(edit(held, { mana: 5 }));
     expect(applyAction(game, learn(level2)).players[0]!.techs).toContain(level2);
   });
 
@@ -311,20 +381,20 @@ describe('technology', () => {
     expect(stats({ ...p, techs: ['tolls', 'guild'] })).toMatchObject({ coinBonus: 2, manaBonus: 1 });
     expect(stats({ ...p, techs: ['marines', 'carronades'] })).toMatchObject({ holdBonus: 2, recruit: 3, seaSharpen: 2 });
     const fast = withShips(edit(bare(), { techs: ['winds', 'charts', 'compass'] }), [0, CENTER]);
-    expect(Math.max(...routes(fast, 'move').map((r) => hexDistance(r.to, CENTER)))).toBe(2);
+    expect(Math.max(...routes(fast).map((r) => hexDistance(r.to, CENTER)))).toBe(2);
     const [island] = shore(bare());
     const plain = islandWorth(edit(bare(), { techs: [] }), 0, island);
     const rich = edit(bare(), { techs: ['ledgers', 'shipyards', 'guild'] });
     expect(islandWorth(rich, 0, island)).toEqual({ coin: plain.coin + 1, mana: plain.mana + 1 });
     // The Scriptorium makes every card a mana cheaper, but none free.
     const scribe = { ...p, techs: ['scriptorium' as const] };
-    expect([priceOf(scribe, 'sapphire'), priceOf(scribe, 'tear'), techCost(scribe, 'compass')]).toEqual([4, 1, 5]);
+    expect([priceOf(scribe, 'sapphire'), priceOf(scribe, 'tear'), techCost(scribe, 'compass')]).toEqual([4, 1, 4]);
   });
 
   it('gets mana from forbidden books, a few rare ones in each market', () => {
     for (let seed = 0; seed < 50; seed++) {
       const game = newGame(seed);
-      const all = [...game.market, ...game.supply];
+      const all = cardsOf([...game.market, ...game.supply]);
       const rares = all.filter((c) => CARDS[c.kind].rare);
       expect(rares).toHaveLength(RARE_COUNT);
       expect(new Set(rares.map((c) => c.kind)).size).toBe(RARE_COUNT);
@@ -335,10 +405,29 @@ describe('technology', () => {
   });
 });
 
+describe('the end of the year', () => {
+  it('trades the coins left over for mana, two for one', () => {
+    const game = endYear(edit(bare(), { coins: 5, mana: 1 }));
+    expect([game.players[0]!.coins, game.players[0]!.mana]).toEqual([1, 3]);
+    expect(game.yearEnd!.exchange).toEqual({ coins: 4, mana: 2 });
+    expect(endYear(edit(bare(), { coins: 1 })).yearEnd!.exchange).toBeNull();
+  });
+});
+
+describe('the Sea Candle', () => {
+  it('gives a mana and draws a card', () => {
+    const game = edit(bare(), { hand: hand('candle'), deck: hand('charter').map((c) => ({ ...c, id: 200 })), mana: 0 });
+    const after = play(game, 100);
+    expect(after.players[0]!.mana).toBe(1);
+    expect(after.players[0]!.hand.map((c) => c.kind)).toEqual(['charter']);
+  });
+});
+
 describe('paying for cards', () => {
   it('takes mana from islands and the mana purse, never coins', () => {
-    const game = endYear(edit(bare(), { coins: 50, mana: 0 }));
-    const card = game.market.find((c) => CARDS[c.kind].cost > 0)!;
+    // Set after the year ends, which trades coins left over for mana.
+    const game = edit(endYear(bare()), { coins: 50, mana: 0 });
+    const card = cardsOf(game.market).find((c) => CARDS[c.kind].cost > 0)!;
     const cost = CARDS[card.kind].cost;
     expect(isLegal(game, { type: 'buy', cardId: card.id, exhaust: [] })).toBe(false);
     expect(paymentProblem(game, 0, [], cost, 'mana')).toMatch(/mana/);
@@ -349,22 +438,8 @@ describe('paying for cards', () => {
   });
 });
 
-describe('faction abilities', () => {
-  it('Recall takes a card back from the discard pile, for a token, once a year', () => {
-    let game = edit(bare(12, 'archive'), { discard: hand('sapphire', 'charter') });
-    expect(recallable(game).map((c) => c.kind)).toEqual(['sapphire', 'charter']);
-    game = applyAction(game, { type: 'faction', pickId: 100 });
-    expect(game.players[0]!.hand.map((c) => c.kind)).toEqual(['sapphire']);
-    expect(game.players[0]!.factionActionUsed).toBe(true);
-    expect(recallable({ ...game, active: 0 })).toEqual([]);
-  });
-
-  it('Brass Plating plates a ship, which shrugs off the first hit against it in each battle', () => {
-    let game = withShips(bare(12, 'leviathan'), [0, CENTER], [0, CENTER]);
-    expect(refitSites(game)).toEqual([CENTER]);
-    expect(abilityReady(game)).toBe(true);
-    game = applyAction(game, { type: 'faction', to: CENTER, shipId: 2 });
-    expect(game.ships.map((s) => s.plated)).toEqual([false, true]);
+describe('plated ships', () => {
+  it('shrug off the first hit against them in each battle', () => {
     let saved = 0;
     for (let seed = 0; seed < 200; seed++) {
       const units: Unit[] = [{ id: 1, owner: 0, hex: CENTER, plated: true }, { id: 2, owner: 1, hex: CENTER }];
@@ -476,7 +551,7 @@ describe('the captain AI', () => {
       expect(game).toEqual(run(seed).game);
       u.forEach((t) => used.add(t));
     }
-    expect([...used]).toEqual(expect.arrayContaining(['faction', 'build', 'buy', 'move', 'card', 'deep']));
+    expect([...used]).toEqual(expect.arrayContaining(['build', 'buy', 'move', 'card', 'deep']));
   }, 60_000);
 });
 

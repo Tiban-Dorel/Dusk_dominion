@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Faction, Tokens } from '../engine/factions';
   import { FACTION_ART } from '../render/factions';
-  import { ACTION_TOKEN, COIN_ICON, FACTION_TOKEN, MANA_ICON } from '../render/icons';
+  import { ACTION_TOKEN, COIN_ICON, MANA_ICON } from '../render/icons';
 
   interface Props {
     faction: Faction;
@@ -11,21 +11,20 @@
     mana: number;
     year: number;
     /** The token picked up, if any. */
-    armed: 'move' | 'faction' | null;
-    factionActionUsed: boolean;
+    armed: 'move' | null;
     /** False while a rival is playing. */
     ready: boolean;
     /** True while the player still has something worth doing this year, so passing asks twice. */
     hasMoves: boolean;
     onfaction: () => void;
-    ontokendown: (token: 'move' | 'faction', e: PointerEvent) => void;
-    ontokenclick: (token: 'move' | 'faction', e: MouseEvent) => void;
+    ontokendown: (token: 'move', e: PointerEvent) => void;
+    ontokenclick: (token: 'move', e: MouseEvent) => void;
     onpass: () => void;
     /** Opens the technologies. */
     onmana?: () => void;
   }
   let {
-    faction, tokens, coins, mana, year, armed, factionActionUsed, ready, hasMoves, onfaction, ontokendown, ontokenclick, onpass,
+    faction, tokens, coins, mana, year, armed, ready, hasMoves, onfaction, ontokendown, ontokenclick, onpass,
     onmana,
   }: Props = $props();
 
@@ -55,7 +54,6 @@
     onpass();
   }
 
-  const abilityOff = $derived(tokens.action === 0 || factionActionUsed);
 </script>
 
 <nav class="dock" class:ready aria-label="Your fleet">
@@ -81,26 +79,6 @@
     </span>
     <span class="label">Actions</span>
   </button>
-
-  {#if faction.action}
-    <button
-      class="token"
-      class:armed={armed === 'faction'}
-      class:empty={abilityOff}
-      class:waiting={!ready}
-      aria-pressed={armed === 'faction'}
-      aria-label="{faction.action.name}: {factionActionUsed ? 'used this year' : faction.action.text}"
-      title={faction.action.text}
-      onpointerdown={(e) => ontokendown('faction', e)}
-      onclick={(e) => ontokenclick('faction', e)}
-    >
-      <span class="disc">
-        <svg viewBox="0 0 48 48" aria-hidden="true">{@html FACTION_TOKEN}</svg>
-        {#if factionActionUsed}<b class="badge used" aria-hidden="true">✓</b>{/if}
-      </span>
-      <span class="label">{factionActionUsed ? 'Used' : faction.action.name}</span>
-    </button>
-  {/if}
 
   <div class="purse" aria-label="Coins: {coins}" role="status">
     <span class="disc" bind:this={coinIcon}>
@@ -251,10 +229,6 @@
     line-height: 1;
     box-shadow: 0 0 0 2px var(--night);
     animation: bump 0.4s cubic-bezier(0.3, 1.8, 0.5, 1);
-  }
-  .badge.used {
-    background: #8a93b8;
-    animation: none;
   }
   .empty .badge {
     background: #5a6188;
