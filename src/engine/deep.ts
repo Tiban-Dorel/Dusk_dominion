@@ -1,7 +1,7 @@
 import type { Garrison, Port, Ship } from './game';
-import { CENTER, hexDistance, hexKey, hexNeighbors, type Hex } from './hex';
+import { CENTER, hexDistance, hexKey, hexNeighbors, sameHex, uniqueHexes, type Hex } from './hex';
 import { hullOf } from './hulls';
-import { ISLANDS, type GameMap, type Terrain } from './map';
+import { ISLANDS, terrainAt, type GameMap, type Terrain } from './map';
 
 /**
  * The Deep: everything that is not the player. It is not a player itself. It has no hand, no market and no coins, and
@@ -407,27 +407,14 @@ export const OLD_ONES: Record<OldOneId, OldOne> = {
   },
 };
 
-/** Ommoth's despair, kept under its old name for the screens that predate the other Old Ones. */
-export const DREADS: readonly Dread[] = OLD_ONES.ommoth.dreads;
-
 /** The despair of an Old One, by mark. */
 export const dreadsOf = (foe: OldOneId): readonly Dread[] => OLD_ONES[foe].dreads;
-
-/** The marks doom has reached, by how many of them have come. */
-export const dreadsCome = (count: number, foe: OldOneId = 'ommoth'): readonly Dread[] => dreadsOf(foe).slice(0, count);
-
-/** Ommoth's shrine and story, kept under their old names. */
-export const SHRINE = { name: OLD_ONES.ommoth.shrine.name, text: OLD_ONES.ommoth.shrine.text } as const;
-export const SLEEPER_STORY = { name: OLD_ONES.ommoth.name, title: OLD_ONES.ommoth.title, text: OLD_ONES.ommoth.story } as const;
 
 /** The Sleeper's strength on waking: every sealed ward has wounded it. */
 export const sleeperHp = (sealed: number): number => Math.max(2, HORRORS.sleeper.hp - sealed);
 
 /** Temples and ruins, where the Choir sings. */
 export const SINGING_GROUNDS: ReadonlySet<Terrain> = new Set<Terrain>(['temple', 'ruins']);
-
-/** Where the Choir likes to raise a shrine, best first: never on a temple, so its ships must sail to sing. */
-export const SHRINE_GROUNDS: readonly Terrain[] = OLD_ONES.ommoth.grounds;
 
 export interface Omen {
   readonly id: OmenId;
@@ -456,9 +443,6 @@ export const OMENS: Record<OmenId, Omen> = {
   low: { id: 'low', title: 'Low Tide', text: 'For one day the sea draws back, and the islanders rush to build up their walls.' },
 };
 
-/** Ommoth's omen deck, kept under its old name. */
-export const OMEN_IDS: readonly OmenId[] = OLD_ONES.ommoth.omens;
-
 /** What the Deep's rules need to see. */
 export interface DeepBoard {
   readonly map: GameMap;
@@ -471,21 +455,16 @@ export interface DeepBoard {
   readonly deep?: { readonly walls?: readonly Hex[]; readonly awake?: boolean };
 }
 
-const same = (a: Hex, b: Hex) => hexKey(a) === hexKey(b);
-export const terrainAt = (map: GameMap, hex: Hex): Terrain | undefined => map.tiles.find((t) => same(t.hex, hex))?.terrain;
 const onMap = (map: GameMap, hex: Hex) => hexDistance(hex, CENTER) <= map.radius;
 /** Water a kraken can swim in: anything but an island. */
 export const isWater = (map: GameMap, hex: Hex): boolean => onMap(map, hex) && !ISLANDS.has(terrainAt(map, hex) ?? 'sea');
 
-export const isHorror = (ship: Ship): boolean => ship.owner === DEEP;
 export const horrorsOf = (board: Pick<DeepBoard, 'ships'>, kind?: HorrorKind): Ship[] =>
   board.ships.filter((s) => s.owner === DEEP && (kind === undefined || s.horror === kind));
 
 /** A sloop with no other ship of its owner beside it: too small for hunters to bother with. */
 export const isLoneSloop = (board: Pick<DeepBoard, 'ships'>, ship: Ship): boolean =>
-  hullOf(ship) === 'sloop' && !board.ships.some((s) => s.owner === ship.owner && s.id !== ship.id && same(s.hex, ship.hex));
-
-const uniqueHexes = (hexes: readonly Hex[]): Hex[] => [...new Map(hexes.map((h) => [hexKey(h), h])).values()];
+  hullOf(ship) === 'sloop' && !board.ships.some((s) => s.owner === ship.owner && s.id !== ship.id && sameHex(s.hex, ship.hex));
 
 /** Choir ships singing: one on each temple or ruin they hold, counted once a tile. */
 export function singers(board: DeepBoard): Hex[] {
@@ -501,8 +480,8 @@ export function musterers(board: DeepBoard): Hex[] {
 export const callable = (board: DeepBoard, hex: Hex): boolean => {
   const terrain = terrainAt(board.map, hex);
   if (!terrain || !ISLANDS.has(terrain) || terrain === 'atlantis') return false;
-  if (board.garrisons.some((g) => g.owner !== DEEP && same(g.hex, hex))) return false;
-  return !(board.deep?.walls ?? []).some((w) => same(w, hex));
+  if (board.garrisons.some((g) => g.owner !== DEEP && sameHex(g.hex, hex))) return false;
+  return !(board.deep?.walls ?? []).some((w) => sameHex(w, hex));
 };
 
 /** Tidecallers calling the tide: one on each island they can call it on, counted once a tile. */
@@ -549,7 +528,7 @@ export function intentOf(board: DeepBoard, horror: Ship): Hex | null {
 
 /** A port of the player's with none of their ships in it. */
 const unguarded = (board: DeepBoard) =>
-  board.ports.filter((p) => p.owner !== DEEP && !board.ships.some((s) => s.owner === p.owner && same(s.hex, p.hex)));
+  board.ports.filter((p) => p.owner !== DEEP && !board.ships.some((s) => s.owner === p.owner && sameHex(s.hex, p.hex)));
 
 const playerPorts = (board: DeepBoard) => board.ports.filter((p) => p.owner !== DEEP).map((p) => p.hex);
 
@@ -559,13 +538,13 @@ const playerPorts = (board: DeepBoard) => board.ports.filter((p) => p.owner !== 
  */
 function claimGround(board: DeepBoard, ship: Ship, isGround: (hex: Hex) => boolean, preferred?: (hex: Hex) => boolean): Hex | null | undefined {
   const kin = horrorsOf(board, ship.horror);
-  if (isGround(ship.hex) && !kin.some((s) => s.id < ship.id && same(s.hex, ship.hex))) return null;
+  if (isGround(ship.hex) && !kin.some((s) => s.id < ship.id && sameHex(s.hex, ship.hex))) return null;
   const taken = new Set(kin.filter((s) => s.id < ship.id).map((s) => hexKey(s.hex)));
   const open = board.map.tiles.map((t) => t.hex).filter((h) => isGround(h) && !taken.has(hexKey(h)));
   const first = preferred ? open.filter(preferred) : [];
   const goal = nearest(ship.hex, first.length > 0 ? first : open);
   if (!goal) return undefined;
-  return same(goal, ship.hex) ? null : stepToward(board.map, ship.hex, goal);
+  return sameHex(goal, ship.hex) ? null : stepToward(board.map, ship.hex, goal);
 }
 
 function cultistIntent(board: DeepBoard, ship: Ship): Hex | null {
@@ -588,7 +567,7 @@ function krakenIntent(board: DeepBoard, ship: Ship): Hex | null {
     (s) => s.owner !== DEEP && swim(s.hex) && hexDistance(s.hex, ship.hex) <= KRAKEN_HUNT_RANGE && !isLoneSloop(board, s),
   );
   const target = nearest(ship.hex, prey.map((s) => s.hex));
-  if (target) return same(target, ship.hex) ? null : stepToward(map, ship.hex, target, swim);
+  if (target) return sameHex(target, ship.hex) ? null : stepToward(map, ship.hex, target, swim);
   // Nothing to hunt: back toward the Maw, where it rose.
   if (hexDistance(ship.hex, CENTER) <= 1) return null;
   return stepToward(map, ship.hex, CENTER, swim);
@@ -601,7 +580,7 @@ function ghostIntent(board: DeepBoard, ship: Ship): Hex | null {
   const ships = board.ships.filter((s) => s.owner !== DEEP && !isLoneSloop(board, s) && hexDistance(s.hex, ship.hex) <= 1).map((s) => s.hex);
   const ports = unguarded(board).map((p) => p.hex).filter((h) => hexDistance(h, ship.hex) <= CULTIST_RAID_RANGE);
   const prey = nearest(ship.hex, [...ships, ...ports]);
-  if (prey) return same(prey, ship.hex) ? null : stepToward(map, ship.hex, prey);
+  if (prey) return sameHex(prey, ship.hex) ? null : stepToward(map, ship.hex, prey);
   const step = claimGround(board, ship, (hex) => terrainAt(map, hex) === 'wreck');
   if (step !== undefined) return step;
   const flagship = horrorsOf(board, 'galleon')[0];
@@ -615,16 +594,16 @@ function ghostIntent(board: DeepBoard, ship: Ship): Hex | null {
  */
 function galleonIntent(board: DeepBoard, ship: Ship): Hex | null {
   const goal = nearest(ship.hex, playerPorts(board)) ?? nearest(ship.hex, board.ships.filter((s) => s.owner !== DEEP).map((s) => s.hex));
-  if (!goal || same(goal, ship.hex)) return null;
+  if (!goal || sameHex(goal, ship.hex)) return null;
   const next = stepToward(board.map, ship.hex, goal);
-  const guarded = (hex: Hex) => board.ports.some((p) => p.owner !== DEEP && same(p.hex, hex)) && board.ships.some((s) => s.owner !== DEEP && same(s.hex, hex));
+  const guarded = (hex: Hex) => board.ports.some((p) => p.owner !== DEEP && sameHex(p.hex, hex)) && board.ships.some((s) => s.owner !== DEEP && sameHex(s.hex, hex));
   if (next && !board.deep?.awake && guarded(next)) return null;
   return next;
 }
 
 /** Tidecallers make for islands they can drown, the player's first; with none left, they drift back to the Maw. */
 function tidecallerIntent(board: DeepBoard, ship: Ship): Hex | null {
-  const mine = (hex: Hex) => (board.claims ?? []).some((c) => c.owner !== DEEP && same(c.hex, hex));
+  const mine = (hex: Hex) => (board.claims ?? []).some((c) => c.owner !== DEEP && sameHex(c.hex, hex));
   const step = claimGround(board, ship, (hex) => callable(board, hex), mine);
   if (step !== undefined) return step;
   if (hexDistance(ship.hex, CENTER) <= 1) return null;
@@ -634,7 +613,7 @@ function tidecallerIntent(board: DeepBoard, ship: Ship): Hex | null {
 /** The water tile nearest the Maw that has none of the player's ships on it: where krakens rise. */
 export function riseHex(board: DeepBoard): Hex | null {
   const free = board.map.tiles
-    .filter((t) => !ISLANDS.has(t.terrain) && !board.ships.some((s) => s.owner !== DEEP && same(s.hex, t.hex)))
+    .filter((t) => !ISLANDS.has(t.terrain) && !board.ships.some((s) => s.owner !== DEEP && sameHex(s.hex, t.hex)))
     .map((t) => t.hex);
   return nearest(CENTER, free) ?? null;
 }

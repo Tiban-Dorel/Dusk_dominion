@@ -4,14 +4,14 @@
   import { HULLS, type HullId } from '../engine/hulls';
   import { drawHorror } from '../render/deep';
   import type { Point } from '../render/layout';
-  import { drawShip } from '../render/ship';
+  import { drawCaptain, drawShip, drawTroop } from '../render/ship';
 
   interface Props {
     at: Point;
     faction: FactionId;
     scale: number;
     faded: boolean;
-    /** Troops aboard, shown as a badge on the stern. */
+    /** Troops aboard, captains included: a carved marine by the stern, with how many. */
     troops?: number;
     /** Brass plating, shown as a ring round the hull. */
     plated?: boolean;
@@ -21,10 +21,12 @@
     hp?: number | null;
     /** A player's ship's hull: smaller for a sloop, larger for a frigate, with a wake behind a clipper. */
     hull?: HullId;
-    /** Captains aboard, shown as a tricorn on the bow. */
+    /** Captains aboard, shown as a carved captain by the bow. */
     captains?: number;
+    /** A horror stunned by a card: stars wheel over its head. */
+    stunned?: boolean;
   }
-  let { at, faction, scale, faded, troops = 0, plated = false, horror = null, hp = null, hull = 'brigantine', captains = 0 }: Props = $props();
+  let { at, faction, scale, faded, troops = 0, plated = false, horror = null, hp = null, hull = 'brigantine', captains = 0, stunned = false }: Props = $props();
   const wounds = $derived(horror && HORRORS[horror].hp > 1 ? (hp ?? HORRORS[horror].hp) : null);
   /** A wounded frigate shows the hits it has left, as a horror does. */
   const hurt = $derived(!horror && hp !== null && hp < HULLS[hull].hp ? hp : null);
@@ -39,6 +41,23 @@
     {/if}
     {#if horror}
       {@html drawHorror(horror)}
+      {#if stunned}
+        <!-- Stunned: a ring of little stars wheeling over it until it comes to its senses. -->
+        <g class="daze" transform="translate(0 -62)">
+          <ellipse rx="26" ry="7" fill="none" stroke="#ffe7a8" stroke-width="1.6" stroke-dasharray="4 5" opacity=".8" />
+          <g class="spin">
+            {#each [0, 120, 240] as turn (turn)}
+              <path
+                transform="rotate({turn}) translate(24 0) rotate({-turn})"
+                d="M0-6l1.6 4.2 4.4.4-3.4 2.8 1 4.4L0 3.4l-3.6 2.4 1-4.4-3.4-2.8 4.4-.4Z"
+                fill="#ffe7a8"
+                stroke="#5a2f48"
+                stroke-width=".8"
+              />
+            {/each}
+          </g>
+        </g>
+      {/if}
       {#if wounds !== null}
         <g transform="translate(30 -30)">
           <circle r="11" fill="#12261d" stroke="#7be0a0" stroke-width="2" />
@@ -58,17 +77,21 @@
       {/if}
     {/if}
     {#if captains > 0}
-      <!-- A tricorn for the captain aboard, or a number with it for more than one. -->
-      <g transform="translate(-32 -24)">
-        <circle r="12" fill="#1b1420" stroke="#f0b55a" stroke-width="2" />
-        <path d="M-8 2Q0-10 8 2Q3 0 0 1Q-3 0-8 2Z" fill="#f0b55a" />
-        {#if captains > 1}<text x="9" y="13" class="troops small">{captains}</text>{/if}
-      </g>
+      <!-- The captain aboard, carved, by the bow; a number with him for more than one. -->
+      <g transform="translate(-40 33) scale(.3)">{@html drawCaptain(faction)}</g>
+      {#if captains > 1}
+        <g transform="translate(-48 -8)">
+          <circle r="8" fill="#1b1420" stroke="#f0b55a" stroke-width="1.6" />
+          <text y="4" text-anchor="middle" class="troops small">{captains}</text>
+        </g>
+      {/if}
     {/if}
-    {#if troops > 0}
-      <g transform="translate(30 -26)">
-        <circle r="11" fill="#97284e" stroke="#f7e6d3" stroke-width="2" />
-        <text y="5" text-anchor="middle" class="troops">{troops}</text>
+    {#if troops - captains > 0}
+      <!-- The troops aboard: one carved marine by the stern, and how many there are. -->
+      <g transform="translate(40 33) scale(.29)">{@html drawTroop(faction)}</g>
+      <g transform="translate(50 -6)">
+        <circle r="10" fill="#97284e" stroke="#f7e6d3" stroke-width="2" />
+        <text y="5" text-anchor="middle" class="troops">{troops - captains}</text>
       </g>
     {/if}
   </g>
@@ -109,12 +132,25 @@
   .faded {
     opacity: 0.35;
   }
+  .spin {
+    transform: scaleY(0.3);
+    animation: daze 2.4s linear infinite;
+  }
+  @keyframes daze {
+    from {
+      transform: scaleY(0.3) rotate(0deg);
+    }
+    to {
+      transform: scaleY(0.3) rotate(360deg);
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
     .ship {
       transition: none;
     }
     .hull,
-    .horror .hull {
+    .horror .hull,
+    .spin {
       animation: none;
     }
   }

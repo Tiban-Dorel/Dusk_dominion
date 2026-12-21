@@ -1,8 +1,7 @@
 import { DEEP, singers } from './deep';
 import type { Claim, Garrison, Player, PlayerId, Port, Ship } from './game';
-import { CENTER, hexDistance, hexKey } from './hex';
-import type { Terrain } from './map';
-import { ISLANDS, isRisen, worthOf, type GameMap } from './map';
+import { CENTER, hexDistance, hexKey, sameHex } from './hex';
+import { ISLANDS, isRisen, terrainAt as terrainOn, tileAt, worthOf, type GameMap, type Terrain } from './map';
 import { statsOf } from './stats';
 
 export type ObjectiveId =
@@ -34,7 +33,7 @@ export interface Objective {
 }
 
 const fleetOf = (board: Board, player: PlayerId) => board.ships.filter((s) => s.owner === player);
-const terrainAt = (board: Board, ship: Ship) => board.map.tiles.find((t) => hexKey(t.hex) === hexKey(ship.hex))?.terrain;
+const terrainAt = (board: Board, ship: Ship) => terrainOn(board.map, ship.hex);
 const onTerrain = (board: Board, player: PlayerId, terrain: Terrain) => fleetOf(board, player).some((s) => terrainAt(board, s) === terrain);
 /** Islands claimed. Kept here so objectives need no game rules. */
 const islandCount = (board: Board, player: PlayerId): number => board.claims.filter((c) => c.owner === player).length;
@@ -47,7 +46,7 @@ function coinsInHand(board: Board, player: PlayerId): number {
   return board.claims
     .filter((c) => c.owner === player && !c.spent)
     .reduce((n, c) => {
-      const tile = board.map.tiles.find((t) => hexKey(t.hex) === hexKey(c.hex));
+      const tile = tileAt(board.map, c.hex);
       return n + (tile ? worthOf(tile).coin + bonus : 0);
     }, p.coins);
 }
@@ -57,7 +56,7 @@ export const OBJECTIVES: Record<ObjectiveId, Objective> = {
     id: 'center',
     name: 'Stand upon the Maw',
     text: 'Have a ship on the Maw, the centre of the map.',
-    isMet: (board, player) => fleetOf(board, player).some((s) => hexKey(s.hex) === hexKey(CENTER)),
+    isMet: (board, player) => fleetOf(board, player).some((s) => sameHex(s.hex, CENTER)),
   },
   landless: {
     id: 'landless',

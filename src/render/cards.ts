@@ -330,6 +330,101 @@ const ARCANA: Record<CardKind, string> = {
     `<path d="M36 52l-3-8 6 4M64 52l3-8-6 4M50 56l0-14-4 6M50 42l4 6" fill="${GOLD}" stroke="${GOLD}" stroke-width="1.4" stroke-linejoin="round"/>` +
     `<path d="M24 104q6-8 12 0t12 0 12 0 12 0 12 0" ${line(2, '#6fb3b4')}/>` +
     `<path d="M44 72l-6-6M56 72l6-6" ${line(1.4, '#e0609a')}/>`,
+  // Lanterns strung along a yard, a sailor's lamp swinging below.
+  lamplit:
+    `<path d="M22 58q28 10 56 0" ${line(2.4, '#b3716c')}/><path d="M50 63v28" ${line(1.4)}/>` +
+    [30, 50, 70].map((x) => `<circle cx="${x}" cy="${x === 50 ? 64 : 61}" r="7" fill="${SUN}" opacity=".3"/><rect x="${x - 3}" y="${x === 50 ? 60 : 57}" width="6" height="8" rx="1.4" fill="${SUN}" stroke="${PALE}" stroke-width="1"/>`).join('') +
+    `<circle cx="50" cy="96" r="11" fill="${SUN}" opacity=".25"/><path d="M44 90h12l-1 14h-10Z" fill="#2b2446" stroke="${PALE}" stroke-width="1.4" stroke-linejoin="round"/>` +
+    `<path d="M50 92c3 4 3.6 6 3.6 7.4a3.6 3.6 0 0 1-7.2 0c0-1.4.6-3.4 3.6-7.4Z" fill="#8fb8ff"/><path d="M42 106h16" ${line(1.8, GOLD)}/>`,
+  // A top hat and a cane over a door that has been knocked on once.
+  collector:
+    `<path d="M32 108V62h36v46" fill="#4f2f1a" stroke="${PALE}" stroke-width="1.4"/><path d="M38 68h24v16H38ZM38 90h24v14H38Z" ${line(1, GOLD)}/>` +
+    `<circle cx="60" cy="88" r="2" fill="${GOLD}"/>` +
+    `<path d="M40 54h20v-14H40Z" fill="#14121c" stroke="${PALE}" stroke-width="1.3"/><path d="M34 54h32" ${line(2.4, PALE)}/><path d="M40 50h20" ${line(1.6, '#97284e')}/>` +
+    `<path d="M72 50 58 110" ${line(2.4, '#14121c')}/><circle cx="72" cy="49" r="3" fill="${GOLD}" stroke="${PALE}" stroke-width=".8"/>` +
+    `<g fill="${SUN}" stroke="#8a4f45" stroke-width="1.1"><circle cx="26" cy="104" r="4.6"/><circle cx="76" cy="106" r="4.6"/></g>`,
+  // An open book with a hand-drawn sea monster crawling out of its margin.
+  marginalia:
+    `<path d="M50 70c-8-5-17-6-26-3v38c9-3 18-2 26 3Z" fill="#f3e3c4" stroke="${PALE}" stroke-width="1.4" stroke-linejoin="round"/>` +
+    `<path d="M50 70c8-5 17-6 26-3v38c-9-3-18-2-26 3Z" fill="#e8d2a8" stroke="${PALE}" stroke-width="1.4" stroke-linejoin="round"/>` +
+    `<path d="M29 76h15M29 82h15M29 88h10" ${line(1, INK)}/>` +
+    `<path d="M58 96c2-8 8-12 14-10M60 96q-2-8 4-14M66 92q4-6 8-4" ${line(1.4, '#2f6f86')}/><circle cx="62" cy="80" r="2" fill="#2f6f86"/>` +
+    `<path d="M70 58 56 76" ${line(2, PALE)}/><path d="M70 58l4-6-1 8Z" fill="${PALE}"/><path d="M56 76l-1.4 3" ${line(1.4, INK)}/>`,
+  // A clockwork bosun: brass head, gear chest and a whistle for a mouth.
+  bosun:
+    `<circle cx="50" cy="60" r="12" fill="${GOLD}" stroke="${PALE}" stroke-width="1.6"/><circle cx="45" cy="58" r="2.6" fill="#14121c"/><circle cx="55" cy="58" r="2.6" fill="#ff7f6b"/>` +
+    `<path d="M50 64v6M46 70h8" ${line(1.8, INK)}/><path d="M38 52l-6-6M62 52l6-6" ${line(1.4, GOLD)}/>` +
+    `<path d="M34 76h32l-4 30H38Z" fill="#8a5a22" stroke="${PALE}" stroke-width="1.4" stroke-linejoin="round"/>` +
+    `<circle cx="50" cy="90" r="8" ${line(1.6, GOLD)}/><circle cx="50" cy="90" r="2.4" fill="${GOLD}"/>` +
+    Array.from({ length: 8 }, (_, i) => { const a = (i * Math.PI) / 4; return `<path d="M${(50 + Math.cos(a) * 8).toFixed(1)} ${(90 + Math.sin(a) * 8).toFixed(1)}l${(Math.cos(a) * 3).toFixed(1)} ${(Math.sin(a) * 3).toFixed(1)}" ${line(2, GOLD)}/>`; }).join('') +
+    `<g fill="${GOLD}" stroke="${PALE}" stroke-width=".6"><circle cx="38" cy="80" r="1.4"/><circle cx="62" cy="80" r="1.4"/><circle cx="40" cy="102" r="1.4"/><circle cx="60" cy="102" r="1.4"/></g>`,
+  // Two boarding axes crossed over a riveted brass plate.
+  axes:
+    `<circle cx="50" cy="80" r="16" fill="#8a5a22" stroke="${PALE}" stroke-width="1.4"/><g fill="${GOLD}"><circle cx="50" cy="67" r="1.4"/><circle cx="63" cy="80" r="1.4"/><circle cx="50" cy="93" r="1.4"/><circle cx="37" cy="80" r="1.4"/></g>` +
+    `<path d="M30 108 68 54M70 108 32 54" ${line(3, '#b3716c')}/>` +
+    `<path d="M62 52q12-2 14 10l-8 2q-2-6-8-6Z" fill="#d8e0ea" stroke="${PALE}" stroke-width="1"/>` +
+    `<path d="M38 52q-12-2-14 10l8 2q2-6 8-6Z" fill="#d8e0ea" stroke="${PALE}" stroke-width="1"/>`,
+  // A drowned church bell, ringing, the sound going out in rings over the water.
+  bell:
+    `<path d="M50 48v6" ${line(2.4)}/><path d="M36 86c0-18 4-30 14-32 10 2 14 14 14 32l4 6H32Z" fill="#6f7f5c" stroke="${PALE}" stroke-width="1.6" stroke-linejoin="round"/>` +
+    `<path d="M40 72c1-8 4-12 8-14" ${line(1.2, '#c9d6a8')}/><circle cx="50" cy="96" r="4" fill="${GOLD}" stroke="${PALE}" stroke-width="1"/>` +
+    `<path d="M24 70q-4 10 0 20M18 66q-6 14 0 28M76 70q4 10 0 20M82 66q6 14 0 28" ${line(1.4, '#9fe6ee')}/>` +
+    `<path d="M24 108q6-5 12 0t13 0 13 0 14 0" ${line(1.4, '#6fb3b4')}/>`,
+  // Two cannonballs joined by a length of chain, whirling.
+  chainshot:
+    `<path d="M30 70q20 20 40 0" fill="none" stroke="${PALE}" stroke-width="2.2" stroke-dasharray="3 2"/>` +
+    `<circle cx="28" cy="68" r="10" fill="#2b2446" stroke="${PALE}" stroke-width="1.6"/><circle cx="72" cy="68" r="10" fill="#2b2446" stroke="${PALE}" stroke-width="1.6"/>` +
+    `<path d="M24 64a5 5 0 0 1 5-3M68 64a5 5 0 0 1 5-3" ${line(1.2, '#8296b8')}/>` +
+    `<path d="M22 92q28 22 56 0M28 102q22 14 44 0" ${line(1.2, GOLD)}/>` +
+    `<path d="M44 100l-6 8M56 100l6 8M50 102v10" ${line(1.4, '#ff7f6b')}/>`,
+  // A burst of shot, nails and bent coins from a gun's mouth.
+  grapeshot:
+    `<path d="M22 92l20-10 4 8-20 10Z" fill="#453457" stroke="${PALE}" stroke-width="1.4" stroke-linejoin="round"/><path d="M42 82l4-2 4 8-4 2" fill="${GOLD}" stroke="${PALE}" stroke-width="1"/>` +
+    `<path d="M52 84 76 64M52 86l26-6M52 88l22 14" ${line(1, SUN)}/>` +
+    `<g fill="${PALE}"><circle cx="66" cy="68" r="2"/><circle cx="72" cy="78" r="2"/><circle cx="64" cy="94" r="2"/><circle cx="76" cy="90" r="1.6"/></g>` +
+    `<g fill="${SUN}" stroke="#8a4f45" stroke-width=".8"><circle cx="60" cy="76" r="2.6"/><circle cx="70" cy="98" r="2.6"/></g>` +
+    `<path d="M74 70l4-2M60 66l2-4" ${line(1.4, '#d8e0ea')}/>`,
+  // A one-eyed black cat asleep on a coil of rope.
+  cat:
+    `<path d="M24 102c4-10 48-10 52 0-4 7-48 7-52 0Z" fill="#b3716c" stroke="${PALE}" stroke-width="1.2"/><path d="M30 100q20-6 40 0M34 104q16-4 32 0" ${line(1, '#5a2f48')}/>` +
+    `<path d="M32 96c-2-14 8-24 22-24 6 0 10 2 12 6l2-8 3 9c3 3 3 9 1 13-6 6-30 8-40 4Z" fill="#14121c" stroke="${PALE}" stroke-width="1.4" stroke-linejoin="round"/>` +
+    `<path d="M62 84q3 2 6 0" ${line(1.2, PALE)}/><circle cx="66" cy="80" r="1.8" fill="${SUN}"/><path d="M32 96q-8-2-6-10" ${line(2.4, '#14121c')}/>` +
+    `<path d="M70 52l2 4 4 1-3 3 1 4-4-2-4 2 1-4-3-3 4-1Z" fill="${PALE}"/>`,
+  // A brass angel with folded wings, eyes shut, on a bow.
+  figurehead:
+    `<path d="M24 110q14-26 40-34l12 4q-24 10-36 30Z" fill="#4f2f1a" stroke="${PALE}" stroke-width="1.2" stroke-linejoin="round"/>` +
+    `<path d="M50 84c-4-10-2-24 6-30 6 2 8 8 6 14l-2 16Z" fill="${GOLD}" stroke="${PALE}" stroke-width="1.4" stroke-linejoin="round"/>` +
+    `<circle cx="58" cy="52" r="6" fill="${GOLD}" stroke="${PALE}" stroke-width="1.2"/><path d="M55 52q1.4 1 3 0M59 52q1.4 1 3 0" ${line(.8, INK)}/>` +
+    `<path d="M48 62c-12-6-18-2-22 6 8-2 14 0 20 6M50 70c-10 0-14 4-16 10 6-3 11-4 16-2" fill="#e8c27a" stroke="${PALE}" stroke-width="1" stroke-linejoin="round"/>` +
+    `<circle cx="58" cy="52" r="11" ${line(.8, GOLD)}/>`,
+  // A clerk's tall desk, a ledger and a stack of coins on the quay.
+  counting:
+    `<path d="M28 108V74h44v34" fill="#6b3f24" stroke="${PALE}" stroke-width="1.4"/><path d="M26 74l48-8v8H26Z" fill="#8a5a3a" stroke="${PALE}" stroke-width="1.2" stroke-linejoin="round"/>` +
+    `<path d="M34 70l14-2v-8l-14 2Z" fill="#f3e3c4" stroke="${PALE}" stroke-width="1"/><path d="M48 68l14-2v-8l-14 2Z" fill="#e8d2a8" stroke="${PALE}" stroke-width="1"/>` +
+    `<path d="M66 56 60 44" ${line(1.4, PALE)}/><path d="M60 44l-3-5 5 3Z" fill="${PALE}"/>` +
+    `<g fill="${SUN}" stroke="#8a4f45" stroke-width="1"><ellipse cx="50" cy="100" rx="8" ry="3"/><ellipse cx="50" cy="96" rx="8" ry="3"/><ellipse cx="50" cy="92" rx="8" ry="3"/></g>` +
+    `<path d="M34 82h32" ${line(1, GOLD)}/>`,
+  // A shelf of books, one leaning to whisper to the next.
+  shelf:
+    `<path d="M24 98h52M24 60h52" ${line(2.6, '#b3716c')}/>` +
+    [[28, '#2f6f86', 0], [36, '#97284e', 0], [44, '#453457', 0], [52, '#8fa05c', 0], [62, '#2f9299', 14]].map(([x, c, r]) => `<rect x="${x}" y="66" width="7" height="32" rx="1" fill="${c}" stroke="${PALE}" stroke-width="1" transform="rotate(${r} ${x} 98)"/>`).join('') +
+    `<path d="M32 74h-1M40 74h-1M48 74h-1M56 74h-1" ${line(1.6, GOLD)}/>` +
+    `<path d="M74 70q4 4 0 8M78 66q6 8 0 16" ${line(1.2, '#9fe6ee')}/>` +
+    `<path d="M30 52q4-4 8 0M46 50q4-4 8 0" ${line(1, PALE)}/>`,
+  // A clam-shell drum, and the beaters crossed over it.
+  drums:
+    `<path d="M28 84c0-10 10-16 22-16s22 6 22 16v12c0 8-10 12-22 12s-22-4-22-12Z" fill="#e8b8b0" stroke="${PALE}" stroke-width="1.4"/>` +
+    `<ellipse cx="50" cy="84" rx="22" ry="8" fill="#c9bca4" stroke="${PALE}" stroke-width="1.4"/>` +
+    `<path d="M32 90v12M40 92v14M50 93v15M60 92v14M68 90v12" ${line(1, '#a83f58')}/>` +
+    `<path d="M34 54 52 80M66 54 48 80" ${line(2.4, '#b3716c')}/><circle cx="34" cy="54" r="4" fill="${PALE}"/><circle cx="66" cy="54" r="4" fill="${PALE}"/>` +
+    `<path d="M22 74l-6-2M78 74l6-2M24 66l-5-5M76 66l5-5" ${line(1.4, SUN)}/>`,
+  // A lighthouse on its rock, its beam sweeping the dark.
+  beacon:
+    `<path d="M56 60 86 48v26Z" fill="${SUN}" opacity=".35"/><path d="M44 60 14 48v26Z" fill="${SUN}" opacity=".2"/>` +
+    `<path d="M42 104l4-40h8l4 40Z" fill="#f3e3c4" stroke="${PALE}" stroke-width="1.4" stroke-linejoin="round"/>` +
+    `<path d="M45 76h10M44 88h12" ${line(3.4, '#97284e')}/>` +
+    `<path d="M44 64h12v-8H44Z" fill="${SUN}" stroke="${PALE}" stroke-width="1.2"/><path d="M42 56l8-6 8 6Z" fill="#97284e" stroke="${PALE}" stroke-width="1.2" stroke-linejoin="round"/>` +
+    `<path d="M24 110c6-8 14-8 20-6h12c8-2 14-2 20 6Z" fill="#6b6478" stroke="${PALE}" stroke-width="1.2" stroke-linejoin="round"/>`,
   // A sea wall of piled stones, a wave breaking on it, and a cottage safe behind.
   breakwater:
     `<path d="M24 104h52" ${line(1.4)}/><path d="M58 84h14l4 20H54Z" fill="#f3e3c4" stroke="${PALE}" stroke-width="1.3" stroke-linejoin="round"/>` +
@@ -351,16 +446,18 @@ const RAYS = Array.from({ length: 24 }, (_, i) => {
   return `M${p(30)}L${p(i % 2 ? 44 : 52)}`;
 }).join('');
 
+/** The arch the picture sits in, open at the foot. */
+const ARCH = 'M13 134V64a37 37 0 0 1 74 0v70';
 const FRAME =
   `<defs><linearGradient id="tarot-sky" x1="0" y1="0" x2="0" y2="1">` +
   `<stop offset="0" stop-color="#1d1a45"/><stop offset=".55" stop-color="#4b3366"/><stop offset="1" stop-color="#a84f72"/></linearGradient></defs>` +
   `<rect width="100" height="170" rx="7" fill="#f3e3c4"/>` +
   `<rect x="4.5" y="4.5" width="91" height="161" rx="4" fill="none" stroke="${GOLD}" stroke-width="1.6"/>` +
   `<rect x="7.5" y="7.5" width="85" height="155" rx="2.5" fill="none" stroke="${INK}" stroke-width=".6"/>` +
-  `<path d="M13 134V64a37 37 0 0 1 74 0v70Z" fill="url(#tarot-sky)" stroke="${INK}" stroke-width="1.4"/>` +
+  `<path d="${ARCH}Z" fill="url(#tarot-sky)" stroke="${INK}" stroke-width="1.4"/>` +
   `<path d="${RAYS}" stroke="${GOLD}" stroke-width=".8" opacity=".55" clip-path="url(#tarot-arch)"/>` +
-  `<clipPath id="tarot-arch"><path d="M13 134V64a37 37 0 0 1 74 0v70Z"/></clipPath>` +
-  `<path d="M13 134V64a37 37 0 0 1 74 0v70" fill="none" stroke="${GOLD}" stroke-width=".8" transform="translate(50 92) scale(.94) translate(-50 -92)"/>` +
+  `<clipPath id="tarot-arch"><path d="${ARCH}Z"/></clipPath>` +
+  `<path d="${ARCH}" fill="none" stroke="${GOLD}" stroke-width=".8" transform="translate(50 92) scale(.94) translate(-50 -92)"/>` +
   `<path d="M8 140h84v15H8z" fill="none"/>` +
   `<path d="M14 139h72l-4 7.5 4 7.5H14l4-7.5Z" fill="${INK}" stroke="${GOLD}" stroke-width="1"/>` +
   `<g fill="${GOLD}"><circle cx="11" cy="11" r="1.6"/><circle cx="89" cy="11" r="1.6"/><circle cx="11" cy="159" r="1.6"/><circle cx="89" cy="159" r="1.6"/></g>`;
@@ -368,24 +465,40 @@ const FRAME =
 const text = (x: number, y: number, size: number, fill: string, s: string) =>
   `<text x="${x}" y="${y}" font-family="'IM Fell English', Georgia, serif" font-size="${size}" text-anchor="middle" fill="${fill}">${s}</text>`;
 
+/** Studs on the four corners, in a faction's colour. */
+const studs = (color: string) =>
+  `<g fill="${color}" stroke="${INK}" stroke-width=".5"><circle cx="11" cy="11" r="2.6"/><circle cx="89" cy="11" r="2.6"/><circle cx="11" cy="159" r="2.6"/><circle cx="89" cy="159" r="2.6"/></g>`;
+
+/** A name on the ribbon at the foot of the card: long names shrink to fit. */
+function title(name: string): string {
+  const size = Math.min(9.5, 118 / name.length);
+  return text(50, 149.5 + (9.5 - size) / 3, size, '#f7e6d3', name);
+}
+
 /** The corner studs take the colour of the faction the card suits; rare cards get a star at the top. */
 function marks(kind: CardKind): string {
-  const { affinity, rare } = CARDS[kind];
+  const { affinity, rare, keep, ally, allyEdge } = CARDS[kind];
   let out = '';
-  if (affinity) {
-    const c = FACTION_COLOR[affinity];
-    out += `<g fill="${c}" stroke="${INK}" stroke-width=".5"><circle cx="11" cy="11" r="2.6"/><circle cx="89" cy="11" r="2.6"/><circle cx="11" cy="159" r="2.6"/><circle cx="89" cy="159" r="2.6"/></g>`;
+  // At the foot of the arch: an anchor for a card that stays moored in play, linked rings for an ally bonus.
+  if (keep) {
+    out += `<circle cx="50" cy="125" r="7" fill="${INK}" stroke="${GOLD}" stroke-width="1.2"/>` +
+      `<circle cx="50" cy="120.6" r="1.4" ${line(0.9, GOLD)}/><path d="M50 122v7.4M47.4 123.6h5.2M45.6 126.4q0 3.2 4.4 3.2t4.4-3.2" ${line(1.1, GOLD)}/>`;
   }
+  if (affinity && (ally || allyEdge)) {
+    const c = FACTION_COLOR[affinity];
+    const x = keep ? 64 : 50;
+    out += `<circle cx="${x - 2.6}" cy="125" r="4" ${line(1.8, c)}/><circle cx="${x + 2.6}" cy="125" r="4" ${line(1.8, c)}/>` +
+      `<circle cx="${x - 2.6}" cy="125" r="4" ${line(0.5, INK)}/><circle cx="${x + 2.6}" cy="125" r="4" ${line(0.5, INK)}/>`;
+  }
+  if (affinity) out += studs(FACTION_COLOR[affinity]);
   if (rare) out += `<path d="M50 25.5l1.6 3.4 3.6.4-2.7 2.4.8 3.6-3.3-1.9-3.3 1.9.8-3.6-2.7-2.4 3.6-.4Z" fill="${GOLD}" stroke="${INK}" stroke-width=".5"/>`;
   return out;
 }
 
 export function drawCard(card: Card): string {
   const { name, tag, when } = CARDS[card.kind];
-  // Long names shrink to fit the ribbon.
-  const size = Math.min(9.5, 118 / name.length);
   const tagColor = when === 'battle' ? '#97284e' : INK;
-  return FRAME + ARCANA[card.kind] + marks(card.kind) + text(50, 21, 8.6, tagColor, tag) + text(50, 149.5 + (9.5 - size) / 3, size, '#f7e6d3', name);
+  return FRAME + ARCANA[card.kind] + marks(card.kind) + text(50, 21, 8.6, tagColor, tag) + title(name);
 }
 
 /**
@@ -394,7 +507,6 @@ export function drawCard(card: Card): string {
  */
 export function drawTech(id: TechId): string {
   const { name, faction, level } = TECHS[id];
-  const size = Math.min(9.5, 118 / name.length);
   const color = FACTION_COLOR[faction];
   const emblem = `<g transform="translate(24 54) scale(.8125)">${FACTION_ART[faction].emblem}</g>`;
   const halo = `<circle cx="50" cy="80" r="31" fill="${color}" opacity=".28"/><circle cx="50" cy="80" r="28.5" ${line(1, GOLD)}/>`;
@@ -402,10 +514,5 @@ export function drawTech(id: TechId): string {
     const x = 50 + (i - (level - 1) / 2) * 9;
     return `<path d="M${x} 112l3.4 4-3.4 4-3.4-4Z" fill="${GOLD}" stroke="${INK}" stroke-width=".6"/>`;
   }).join('');
-  const studs = `<g fill="${color}" stroke="${INK}" stroke-width=".5"><circle cx="11" cy="11" r="2.6"/><circle cx="89" cy="11" r="2.6"/><circle cx="11" cy="159" r="2.6"/><circle cx="89" cy="159" r="2.6"/></g>`;
-  return (
-    FRAME + halo + emblem + pips + studs +
-    text(50, 21, 8.6, INK, `Technology ${LEVEL_NAMES[level]}`) +
-    text(50, 149.5 + (9.5 - size) / 3, size, '#f7e6d3', name)
-  );
+  return FRAME + halo + emblem + pips + studs(color) + text(50, 21, 8.6, INK, `Technology ${LEVEL_NAMES[level]}`) + title(name);
 }

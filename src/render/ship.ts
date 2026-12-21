@@ -1,8 +1,9 @@
 import type { FactionId } from '../engine/factions';
 import type { Terrain } from '../engine/map';
-import { FACTION_ART } from './factions';
+import { FACTION_ART, FACTION_COLOR } from './factions';
 import type { Point } from './layout';
 import { carvedGalleon, carvedSloop } from './ships/carved';
+import { figureDefs } from './ships/figures';
 import { carvedPort, PORT_DEFS } from './ships/port';
 import { WOOD_DEFS } from './ships/wood';
 
@@ -42,10 +43,21 @@ export const SHIP_DEFS =
   PORT_DEFS +
   (Object.keys(FACTION_ART) as FactionId[])
     .map((id) => `<g id="port-${id}" transform="scale(${SCALE}) translate(0 ${LIFT})">${carvedPort(FACTION_ART[id].shipColor)}</g>`)
-    .join('');
+    .join('') +
+  // Built last, so the ships' clip ids stay what they were.
+  figureDefs(FACTION_COLOR);
 
 /** A faction's ship centred on (0, 0), about 88 wide and 74 tall. Needs SHIP_DEFS in the document. */
 export const drawShip = (faction: FactionId): string => `<use href="#ship-${faction}"/>`;
 
 /** A faction's harbour miniature, the same size and anchoring as its ship. Needs SHIP_DEFS in the document. */
 export const drawPort = (faction: FactionId): string => `<use href="#port-${faction}"/>`;
+
+/**
+ * A faction's carved troop, or one of the Drowned for the Deep: the foot of its base on (0, 0), about 44 wide and 104
+ * tall. Needs SHIP_DEFS in the document.
+ */
+export const drawTroop = (faction: FactionId | 'deep'): string => `<use href="#troop-${faction}"/>`;
+
+/** A faction's carved captain, cutlass raised: the foot of its base on (0, 0), about 60 wide and 116 tall. Needs SHIP_DEFS. */
+export const drawCaptain = (faction: FactionId): string => `<use href="#captain-${faction}"/>`;

@@ -18,6 +18,14 @@ const DIRECTIONS: readonly Hex[] = [
 
 export const hexKey = ({ q, r }: Hex): string => `${q},${r}`;
 
+export const sameHex = (a: Hex, b: Hex): boolean => a.q === b.q && a.r === b.r;
+
+/** Whether `hex` is among `hexes`. */
+export const includesHex = (hexes: readonly Hex[], hex: Hex | undefined): boolean => !!hex && hexes.some((h) => sameHex(h, hex));
+
+/** The hexes without repeats, in the order they first appear. */
+export const uniqueHexes = (hexes: readonly Hex[]): Hex[] => [...new Map(hexes.map((h) => [hexKey(h), h])).values()];
+
 export const hexNeighbors = ({ q, r }: Hex): Hex[] =>
   DIRECTIONS.map((d) => ({ q: q + d.q, r: r + d.r }));
 

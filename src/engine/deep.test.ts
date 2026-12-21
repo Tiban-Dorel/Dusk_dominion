@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BROKEN_WARD_DOOM, DEEP, DOOM_MAX, DREADS, HORRORS, intentOf, OMEN_IDS, sleeperHp, stirringsFor, type HorrorKind, type OmenId,
+  BROKEN_WARD_DOOM, DEEP, DOOM_MAX, HORRORS, intentOf, OLD_ONES, sleeperHp, stirringsFor, type HorrorKind, type OmenId,
 } from './deep';
 import { FACTIONS } from './factions';
 import { applyAction, newGame, portsOf, toAct, type Game, type PlayerId, type Ship } from './game';
@@ -207,13 +207,13 @@ describe('the Sleeper’s turn', () => {
   it('draws every omen once before the deck is shuffled again', () => {
     let game = start;
     const seen: OmenId[] = [];
-    for (let year = 0; year < OMEN_IDS.length; year++) {
+    for (let year = 0; year < OLD_ONES.ommoth.omens.length; year++) {
       game = endYear(game);
       seen.push(game.yearEnd!.mythos!.omen);
       // Keep the Sleeper asleep, and the sea clear, so every year ends the same way.
       game = closeMarket(withDeep({ ...game, ships: game.ships.filter((s) => s.owner === 0), ports: portsOf(game, 0).map((hex) => ({ owner: 0, hex })), garrisons: [] }, { doom: 0 }));
     }
-    expect(new Set(seen).size).toBe(OMEN_IDS.length);
+    expect(new Set(seen).size).toBe(OLD_ONES.ommoth.omens.length);
   });
 
   it('carries out the omens', () => {
@@ -239,7 +239,7 @@ describe('the Sleeper’s turn', () => {
 
 describe('despair', () => {
   const start = withShips(quiet(), [0, home(quiet())]);
-  const [half, late] = DREADS as [(typeof DREADS)[number], (typeof DREADS)[number]];
+  const [half, late] = OLD_ONES.ommoth.dreads;
 
   it('comes at half and three quarters of the track', () => {
     expect([half.at, late.at]).toEqual([DOOM_MAX / 2, (DOOM_MAX * 3) / 4]);

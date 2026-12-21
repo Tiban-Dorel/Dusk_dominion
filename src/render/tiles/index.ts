@@ -31,8 +31,11 @@ const WINDOWS: Record<Terrain, ((rng: Rng) => Medallion) | null> = {
   atlantis: risenCity,
 };
 
-/** Gradients, clips and ship models shared by every tile. Place once inside the map's <svg>. */
-export const TILE_DEFS = GLASS_DEFS + MEDAL_DEFS + SHIP_DEFS;
+/** The gradients and clips the tile art itself needs: all a rasterised tile image has to carry. */
+export const TILE_ART_DEFS = GLASS_DEFS + MEDAL_DEFS;
+
+/** Tile art defs plus the ship and port models. Place once inside the map's <svg>. */
+export const TILE_DEFS = TILE_ART_DEFS + SHIP_DEFS;
 
 /** The same map seed and tile always give the same picture. */
 export function drawTile({ hex, terrain }: Tile, mapSeed: number): string {

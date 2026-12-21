@@ -3,7 +3,7 @@
   import type { Load, Muster, Ship } from '../engine/game';
   import { hexKey, type Hex } from '../engine/hex';
   import { HULLS, hullOf } from '../engine/hulls';
-  import { drawPort, drawShip } from '../render/ship';
+  import { drawCaptain, drawPort, drawShip, drawTroop } from '../render/ship';
   import { bearing } from './bearing';
 
   interface Props {
@@ -209,15 +209,9 @@
     onpointercancel={cancel}
     onclick={() => tapToken(t.id)}
   >
-    <svg viewBox="0 0 48 48" aria-hidden="true">
-      {#if t.captain}
-        <path d="M6 26Q24 8 42 26Q34 22 24 24Q14 22 6 26Z" fill="#1b1420" stroke="var(--sun)" stroke-width="2" stroke-linejoin="round" />
-        <path d="M12 24Q24 30 36 24" fill="none" stroke="var(--sun)" stroke-width="2" />
-        <circle cx="24" cy="18" r="3" fill="#f7e6d3" />
-      {:else}
-        <path d="M14 42V8" stroke="#f7e6d3" stroke-width="3.4" stroke-linecap="round" />
-        <path d="M15 8h22l-6 8 6 8H15Z" fill="var(--sun)" stroke="#0d1226" stroke-width="1.8" />
-      {/if}
+    <!-- The carved piece itself, picked up and set down aboard. -->
+    <svg viewBox={t.captain ? '-36 -118 72 122' : '-34 -112 68 116'} aria-hidden="true">
+      {@html t.captain ? drawCaptain(faction) : drawTroop(faction)}
     </svg>
   </button>
 {/snippet}
@@ -502,7 +496,8 @@
     transition: transform 0.12s;
   }
   .token svg {
-    width: 26px;
+    height: 36px;
+    margin-top: -2px;
   }
   .token.captain {
     border-color: var(--sun);

@@ -1,3 +1,4 @@
+import { CARDS, type Card, type Ongoing } from './cards';
 import { FACTIONS, type FactionId } from './factions';
 import { HULLS, type HullId } from './hulls';
 import type { TechId } from './tech';
@@ -37,19 +38,23 @@ export interface Stats {
 export const BASE_HAND = 5;
 export const BASE_RECRUIT = 2;
 
-export function statsOf(player: { readonly faction: FactionId; readonly techs: readonly TechId[] }): Stats {
+/** What the player's moored cards add up to, for one kind of lasting effect. */
+export const moored = (player: { readonly fixtures?: readonly Card[] }, what: keyof Ongoing): number =>
+  (player.fixtures ?? []).reduce((n, c) => n + (CARDS[c.kind].keep?.[what] ?? 0), 0);
+
+export function statsOf(player: { readonly faction: FactionId; readonly techs: readonly TechId[]; readonly fixtures?: readonly Card[] }): Stats {
   const has = (id: TechId) => player.techs.includes(id);
   const { tokens } = FACTIONS[player.faction];
   return {
-    action: tokens.action + (has('winds') ? 1 : 0),
+    action: tokens.action + (has('winds') ? 1 : 0) + moored(player, 'action'),
     fleet: tokens.fleet + (has('charts') ? 2 : 0),
-    hand: BASE_HAND + (has('ledgers') ? 1 : 0),
+    hand: BASE_HAND + (has('ledgers') ? 1 : 0) + moored(player, 'hand'),
     discount: has('shipyards') ? 2 : 0,
     holdBonus: has('marines') ? 2 : 0,
     captains: player.faction === 'leviathan' ? 2 : 1,
     recruit: has('marines') ? 3 : BASE_RECRUIT,
     seaSharpen: has('carronades') ? 2 : 0,
-    landSharpen: has('citadels') ? 2 : 0,
+    landSharpen: (has('citadels') ? 2 : 0) + moored(player, 'landSharpen'),
     coinBonus: (has('tolls') ? 1 : 0) + (has('guild') ? 1 : 0),
     manaBonus: has('guild') ? 1 : 0,
     cardDiscount: has('scriptorium') ? 1 : 0,

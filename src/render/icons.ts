@@ -24,12 +24,6 @@ export const FLEET_ICON =
   `<path d="M5 37h38c-3 5-6 7-9 7H14c-4 0-7-3-9-7Z" fill="${PALETTE.foam}"/>`;
 
 
-/** A crown: victory points, and the place on the map that gives one. */
-export const CROWN =
-  `<path d="M8 36 4 14l11 9 9-15 9 15 11-9-4 22Z" fill="${PALETTE.sun}" stroke="#5a2f48" stroke-width="2" stroke-linejoin="round"/>` +
-  `<path d="M8 37h32v5H8Z" fill="#f2a65a" stroke="#5a2f48" stroke-width="2" stroke-linejoin="round"/>` +
-  `<circle cx="24" cy="28" r="3.5" fill="#97284e"/>`;
-
 /** A stack of doubloons, stamped with a crescent so they never pass for action tokens. */
 export const COIN_ICON =
   `<ellipse cx="24" cy="36" rx="17" ry="6" fill="#8a4f45"/>` +

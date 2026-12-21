@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { chooseAction, targetOf } from './ai';
 import { CARDS, MARKET_KINDS, type Card, type CardKind } from './cards';
-import { DEEP, SHRINE_GROUNDS, WARD_YEARS, type HorrorKind } from './deep';
+import { DEEP, OLD_ONES, WARD_YEARS, type HorrorKind } from './deep';
 import { TALES } from './events';
+import { HULLS } from './hulls';
+import { BASE_HAND } from './stats';
 import { FACTIONS } from './factions';
 import {
-  applyAction, BUILD_COST, OPENING_DOOM, cardProblem, cardTargets, HAND_SIZE, isLegal, newGame, OPENING_WARDS, portsOf, routes, toAct,
+  applyAction, OPENING_DOOM, cardProblem, cardTargets, isLegal, newGame, OPENING_WARDS, portsOf, routes, toAct,
   victoryPoints, WIN_POINTS, type Action, type Game, type PlayerId, type Ship,
 } from './game';
 import { CENTER, hexDistance, hexKey, hexNeighbors, type Hex } from './hex';
@@ -86,7 +88,7 @@ describe('setup', () => {
       expect(shrines).toHaveLength(1);
       const shrine = shrines[0]!.hex;
       expect(ISLANDS.has(terrainOf(game, shrine))).toBe(true);
-      if (islandsOf(game).some((h) => SHRINE_GROUNDS.includes(terrainOf(game, h)))) expect(SHRINE_GROUNDS).toContain(terrainOf(game, shrine));
+      if (islandsOf(game).some((h) => OLD_ONES.ommoth.grounds.includes(terrainOf(game, h)))) expect(OLD_ONES.ommoth.grounds).toContain(terrainOf(game, shrine));
       expect(hexDistance(shrine, home)).toBeGreaterThanOrEqual(3);
       expect(game.ships.filter((s) => s.owner === DEEP)).toEqual([2, 3].map((id) => ({ id, owner: DEEP, hex: shrine, troops: 0, plated: false, horror: 'cultist', hp: 1 })));
       expect(game.garrisons).toHaveLength(1);
@@ -103,7 +105,7 @@ describe('setup', () => {
     for (let seed = 0; seed < 100; seed++) {
       const game = newGame(seed);
       const p = game.players[0]!;
-      expect([p.hand.length, p.deck.length, p.discard.length, p.coins]).toEqual([HAND_SIZE, 7, 0, 1]);
+      expect([p.hand.length, p.deck.length, p.discard.length, p.coins]).toEqual([BASE_HAND, 7, 0, 1]);
       const kinds = [...p.hand, ...p.deck].map((c) => c.kind).sort();
       expect(kinds).toEqual([...Array(5).fill('charter'), 'candle', 'breeze', 'breeze', 'current', 'conduct', 'marque', 'wisp'].sort());
       expect(game.market).toHaveLength(5);
@@ -163,7 +165,7 @@ describe('building', () => {
     let game = build(rich);
     expect(game.ships.at(-1)).toEqual({ id: rich.nextShipId, owner: 0, hex: portOf(game), troops: 0, plated: false, hull: 'brigantine' });
     expect(game.players[0]!.tokens.action).toBe(2);
-    expect(coins(game)).toBe(10 - BUILD_COST);
+    expect(coins(game)).toBe(10 - HULLS.brigantine.cost);
     game = build(game);
     expect(count(game, 0)).toBe(3);
     expect(isLegal(game, shipAt(portOf(game)))).toBe(false);
@@ -172,7 +174,7 @@ describe('building', () => {
   it('is refused without the coins, or away from a port of your own', () => {
     const game = fresh(12);
     expect(isLegal(game, shipAt(portOf(game)))).toBe(false);
-    const rich = edit(game, { coins: BUILD_COST });
+    const rich = edit(game, { coins: HULLS.brigantine.cost });
     expect(isLegal(rich, shipAt(portOf(game)))).toBe(true);
     expect(isLegal(rich, shipAt(CENTER))).toBe(false);
   });

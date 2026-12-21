@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { HIT_ABOVE, type Battle } from '../engine/battle';
+  import { HIT_ABOVE, type Battle, type Roll } from '../engine/battle';
   import { CARDS } from '../engine/cards';
   import { FACTIONS, type FactionId } from '../engine/factions';
   import { DROWNED, HORRORS } from '../engine/deep';
@@ -7,7 +7,7 @@
   import { DEEP_EMBLEM, drawHorror } from '../render/deep';
   import { drawDie } from '../render/dice';
   import { FACTION_ART } from '../render/factions';
-  import { drawShip } from '../render/ship';
+  import { drawCaptain, drawShip, drawTroop } from '../render/ship';
   import { buzz } from './fx';
 
   interface Props {
@@ -41,11 +41,18 @@
     return () => clearTimeout(timer);
   });
 
+  /** Units sitting out the first throw, stunned by a card. */
+  const dazed = $derived(new Set(shown === 0 ? (battle.stunned ?? []) : []));
   /** Ships sunk by this throw and the ones before it. */
   const sunkSoFar = $derived(new Set(battle.throws.slice(0, shown + 1).flatMap((t) => t.sunk)));
-  /** A side that loses a ship in this throw shudders as the dice land. */
+  const ownerOf = $derived(new Map(battle.combatants.map((u) => [u.id, u.owner])));
+  /** A side that takes a hit in this throw shudders as the dice land. */
   const struck = (player: PlayerId) =>
-    current.rolls.some((r) => r.owner !== player && r.hit && !r.blocked);
+    current.rolls.some((r) => r.hit && !r.blocked && r.target !== undefined && ownerOf.get(r.target) === player);
+  /** Units that shrugged off a hit in this throw: the shield goes on their own die, not on the die that hit them. */
+  const shielded = $derived(new Set(current.rolls.filter((r) => r.blocked && r.target !== undefined).map((r) => r.target!)));
+  /** Whether a roll is the first die of its unit in this throw: a unit with several dice shows its shield once. */
+  const firstDie = (roll: Roll) => current.rolls.find((r) => r.shipId === roll.shipId) === roll;
 
   // A buzz for each throw that lands a hit on the player.
   $effect(() => {
@@ -104,14 +111,6 @@
     }
     return ashore ? 'Nobody is left standing on the beach.' : `Both sides go down together.${paid}`;
   });
-  /** A soldier with a musket, for troops ashore. */
-  const TROOP =
-    '<circle cx="0" cy="-26" r="8" fill="#f3c2a0" stroke="#0d1226" stroke-width="2"/>' +
-    '<path d="M-10 -24h20l-3-8h-14Z" fill="#2b2446"/>' +
-    '<path d="M-11 -16h22l3 28h-28Z" fill="COLOR" stroke="#0d1226" stroke-width="2" stroke-linejoin="round"/>' +
-    '<path d="M-8 12v18M8 12v18" stroke="#2b2446" stroke-width="6" stroke-linecap="round"/>' +
-    '<path d="M16 -36 12 10" stroke="#b3716c" stroke-width="3.4" stroke-linecap="round"/>';
-  const COAT: Record<string, string> = { lantern: '#5a6fd0', tithe: '#cf3340', archive: '#2a9aa0', leviathan: '#d0952e' };
 
   function skip() {
     skipped = true;
@@ -139,11 +138,11 @@
       <div class="fleet" aria-label="{left(player.id)} of {battle.combatants.filter((s) => s.owner === player.id).length} {ashore ? 'troops standing' : 'ships afloat'} at the end">
         {#each battle.combatants.filter((s) => s.owner === player.id) as ship (ship.id)}
           {#if ashore}
-            <svg class="boat troop" class:sunk={sunkSoFar.has(ship.id)} class:slow={last && !skipped} viewBox="-24 -42 48 76" aria-hidden="true">
-              {@html TROOP.replace('COLOR', player.id === DEEP ? '#2f5a48' : (COAT[factionOf(player.id)] ?? '#888')).replace('#f3c2a0', player.id === DEEP ? '#9fc8b0' : '#f3c2a0')}
+            <svg class="boat troop" class:dazed={dazed.has(ship.id)} class:sunk={sunkSoFar.has(ship.id)} class:slow={last && !skipped} viewBox="-34 -122 68 126" aria-hidden="true">
+              {@html ship.captain && player.id !== DEEP ? drawCaptain(factionOf(player.id)) : drawTroop(player.id === DEEP ? 'deep' : factionOf(player.id))}
             </svg>
           {:else}
-            <svg class="boat" class:sunk={sunkSoFar.has(ship.id)} class:slow={last && !skipped} viewBox="-50 -42 100 84" aria-hidden="true">
+            <svg class="boat" class:dazed={dazed.has(ship.id)} class:sunk={sunkSoFar.has(ship.id)} class:slow={last && !skipped} viewBox="-50 -42 100 84" aria-hidden="true">
               {@html ship.horror ? drawHorror(ship.horror) : drawShip(factionOf(player.id))}
             </svg>
           {/if}
@@ -153,10 +152,10 @@
         <div class="dice" class:slow={last && !skipped && battle.throws.length > 1} class:struck={struck(player.id) && !skipped}>
           {#each current.rolls.filter((r) => r.owner === player.id) as roll, i (i)}
             <div class="die" class:hit={roll.hit && !roll.blocked} class:extra={roll.shipId === null}>
-              <svg viewBox="0 0 48 48" role="img" aria-label="{roll.value}{roll.blocked ? ', a hit, blocked' : roll.hit ? ', a hit' : ''}{roll.shipId === null ? ', the extra die' : ''}">
+              <svg viewBox="0 0 48 48" role="img" aria-label="{roll.value}{roll.blocked ? ', a hit, blocked' : roll.hit ? ', a hit' : ''}{roll.shipId === null ? ', the extra die' : ''}{roll.shipId !== null && shielded.has(roll.shipId) && firstDie(roll) ? ', shrugged off a hit' : ''}">
                 {@html drawDie(player.dice, roll.value, roll.hit && !roll.blocked)}
               </svg>
-              {#if roll.blocked}
+              {#if roll.shipId !== null && shielded.has(roll.shipId) && firstDie(roll)}
                 <svg class="shield" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c3.5 2 7 2.6 9.5 2.2C21.5 14 18 19.5 12 22 6 19.5 2.5 14 2.5 4.2 5 4.6 8.5 4 12 2Z" /></svg>
               {/if}
             </div>
@@ -168,7 +167,8 @@
 </div>
 
 <p class="outcome" class:settled aria-live="polite">
-  {#if settled}{outcome}{:else}Throw <span class="num">{shown + 1}</span>{#if last && battle.throws.length > 1}, the last{/if}{/if}
+  {#if settled}{outcome}{:else}Throw <span class="num">{shown + 1}</span>{#if last && battle.throws.length > 1}, the last{/if}{#if dazed.size > 0}:
+      {dazed.size === 1 ? 'one is stunned and sits it out' : `${dazed.size} are stunned and sit it out`}{/if}{/if}
 </p>
 
 <button onclick={settled ? ondone : skip}>{settled ? 'Continue' : 'Skip'}</button>
@@ -307,6 +307,27 @@
     transform: translateY(12px) rotate(24deg) scale(0.8);
     opacity: 0.25;
     filter: grayscale(1);
+  }
+  /* Stunned: greyed and swaying while it sits out the first throw. */
+  .boat.dazed {
+    filter: saturate(0.3) brightness(0.8);
+    animation: sway 0.8s ease-in-out infinite alternate;
+  }
+  @keyframes sway {
+    from {
+      transform: rotate(-6deg);
+    }
+    to {
+      transform: rotate(6deg);
+    }
+  }
+  /* A carved figure topples off its feet rather than sinking. */
+  .boat.troop {
+    width: 34px;
+    transform-origin: 50% 96%;
+  }
+  .boat.troop.sunk {
+    transform: rotate(-78deg) translateY(4px);
   }
   .die svg {
     display: block;

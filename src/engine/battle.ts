@@ -27,6 +27,8 @@ export interface Unit {
   readonly sharpen?: number;
   /** A captain fighting ashore: drawn with a gold die. */
   readonly captain?: boolean;
+  /** Stunned before the battle, by a card: it rolls no dice in the first throw. */
+  readonly stunned?: boolean;
 }
 
 export interface Roll {
@@ -60,6 +62,8 @@ export interface Edge {
   readonly sharpen: number;
   /** Coins each landed hit takes from the victim's owner. */
   readonly plunder: number;
+  /** Enemy units stunned for the first throw, the toughest first: they roll no dice in it. */
+  readonly stun: number;
 }
 
 /** The full record of a fight, so the screen can replay it throw by throw. */
@@ -73,9 +77,11 @@ export interface Battle {
   readonly cards: Readonly<Record<PlayerId, CardKind | null>>;
   /** Hits taken by units that are still afloat at the end, by unit id. Only tough units can have any. */
   readonly hurt: Readonly<Record<number, number>>;
+  /** Units that rolled no dice in the first throw, stunned by a card. */
+  readonly stunned?: readonly number[];
 }
 
-export const NO_EDGE: Edge = { shields: 0, extraDice: 0, perShip: 0, sharpen: 0, plunder: 0 };
+export const NO_EDGE: Edge = { shields: 0, extraDice: 0, perShip: 0, sharpen: 0, plunder: 0, stun: 0 };
 
 /**
  * Rolls until at most one side is left. Several sides can go down in the same throw. Each hit falls on a random enemy
@@ -94,9 +100,21 @@ export function fight(
   const plating = new Set(combatants.filter((s) => s.plated).map((s) => s.id));
   const life = new Map(combatants.map((s) => [s.id, Math.max(1, s.hp ?? 1)]));
   const sharpOf = new Map(combatants.map((s) => [s.id, s.sharpen ?? 0]));
+  // The stunned sit out the first throw: those a card stunned earlier, and the toughest enemies of a side whose
+  // battle card stuns. Tougher means more dice, then more hits to sink.
+  const dazed = new Set(combatants.filter((s) => s.stunned).map((s) => s.id));
+  for (const owner of new Set(combatants.map((s) => s.owner))) {
+    const count = edges[owner]?.stun ?? 0;
+    if (count <= 0) continue;
+    const toughest = combatants
+      .filter((s) => s.owner !== owner && !dazed.has(s.id))
+      .sort((a, b) => (b.dice ?? 1) - (a.dice ?? 1) || (b.hp ?? 1) - (a.hp ?? 1) || a.id - b.id);
+    for (const s of toughest.slice(0, count)) dazed.add(s.id);
+  }
   let afloat = [...combatants];
   while (new Set(afloat.map((s) => s.owner)).size > 1) {
-    const dice: { shipId: number | null; owner: PlayerId }[] = afloat.flatMap((s) =>
+    const awake = throws.length === 0 ? afloat.filter((s) => !dazed.has(s.id)) : afloat;
+    const dice: { shipId: number | null; owner: PlayerId }[] = awake.flatMap((s) =>
       Array.from({ length: Math.max(1, s.dice ?? 1) }, () => ({ shipId: s.id, owner: s.owner })),
     );
     if (throws.length === 0) {
@@ -135,5 +153,5 @@ export function fight(
   const hurt = Object.fromEntries(
     afloat.filter((s) => life.get(s.id)! < Math.max(1, s.hp ?? 1)).map((s) => [s.id, Math.max(1, s.hp ?? 1) - life.get(s.id)!]),
   );
-  return { kind, hex, combatants, throws, cards, hurt };
+  return dazed.size > 0 ? { kind, hex, combatants, throws, cards, hurt, stunned: [...dazed] } : { kind, hex, combatants, throws, cards, hurt };
 }

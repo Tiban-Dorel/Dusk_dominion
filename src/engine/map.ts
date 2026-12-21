@@ -1,4 +1,4 @@
-import { CENTER, hexDisc, hexDistance, hexKey, hexNeighbors, type Hex } from './hex';
+import { CENTER, hexDisc, hexDistance, hexKey, hexNeighbors, sameHex, type Hex } from './hex';
 import { FACTION_IDS, type FactionId } from './factions';
 import { createRng, hashSeed } from './rng';
 
@@ -56,6 +56,14 @@ export interface Tile {
    */
   readonly relic?: FactionId;
 }
+
+/** The tile at `hex`, if it is on the map. */
+export const tileAt = (map: GameMap, hex: Hex): Tile | undefined => map.tiles.find((t) => sameHex(t.hex, hex));
+
+export const terrainAt = (map: GameMap, hex: Hex): Terrain | undefined => tileAt(map, hex)?.terrain;
+
+/** Whether there is land at `hex`. Off the map counts as sea. */
+export const isIslandAt = (map: GameMap, hex: Hex): boolean => ISLANDS.has(terrainAt(map, hex) ?? 'sea');
 
 /** What an island is worth; a tile without values counts one of each. */
 export const worthOf = (tile: Tile): Worth => ({ coin: tile.coin ?? 1, mana: tile.mana ?? 1 });

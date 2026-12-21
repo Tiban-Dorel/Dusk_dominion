@@ -1,7 +1,8 @@
 import { createRng, type Rng } from '../../engine/rng';
 import type { Point } from '../layout';
 import { num, polygon } from '../shapes';
-import { at, clip, EDGE, grain, line, part, rect, WOODS } from './wood';
+import { at, rect } from '../glass/shapes';
+import { clip, EDGE, grain, line, part, WOODS } from './wood';
 
 /** Carved ship models on display stands, drawn facing right with the stand's foot at y = 38. */
 // --- Design C: a carved model on a display stand.

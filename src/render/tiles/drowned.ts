@@ -15,7 +15,7 @@ export function sunkenIsland(rng: Rng): Medallion {
   shapes.push(shape(rect(-26, 6, 7, 8), ['#1a2a4a', '#0b1636'], 0, flat(0.5)));
   shapes.push(shape(rect(10, -34, 16, 60), MOSSY, 9, { shade: fromTop(-34, 26) }));
   shapes.push(shape([at(8, -34), at(18, -54), at(28, -34)], ROOF, 0, flat(0.2)));
-  shapes.push(shape(oval(18, -20, 4.4, 5.4, undefined, 0, 12), GOLD, 0, flat(0.2)));
+  shapes.push(shape(oval(18, -20, 4.4, 5.4, 12), GOLD, 0, flat(0.2)));
   shapes.push(...frond(rng, -46, 60, -4, 5), ...frond(rng, 40, 60, 4, 5));
   shapes.push(...fish(-6, -40, 0.8, 1, ['#ffd08a', '#f2a65a']), ...fish(40, -10, 0.6, -1, ['#c0e0d0', '#7fb0a8']), ...bubbles(rng, 4, -18, -30));
   // Light falling through the water.

@@ -4,7 +4,7 @@ import { LEAD, pane, shards } from './glass/glass';
 import { mix } from './glass/color';
 import { at, curve, flat, oval, rect, ribbon, shape, type Shape } from './glass/shapes';
 import type { Point } from './layout';
-import { num, polygon } from './shapes';
+import { num, polygon, polyline } from './shapes';
 
 /**
  * The bestiary's plates: each thing of the Deep in a window of its own, cut from the same glass as the map's tiles.
@@ -115,7 +115,7 @@ function eyesAlong(line: Point[], w: number, count: number, side = 1): Shape[] {
     const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
     const off = w * (1 - t) * 0.22 * side;
     const r = Math.max(0.7, w * (1 - t) * 0.17);
-    out.push(shape(oval(line[i]!.x - ((b.y - a.y) / len) * off, line[i]!.y + ((b.x - a.x) / len) * off, r, r * 0.7, undefined, 0, 8), PALE, 0, flat(0.55)));
+    out.push(shape(oval(line[i]!.x - ((b.y - a.y) / len) * off, line[i]!.y + ((b.x - a.x) / len) * off, r, r * 0.7, 8), PALE, 0, flat(0.55)));
   }
   return out;
 }
@@ -129,8 +129,8 @@ function eye(x: number, y: number, rx: number, open: number): { shapes: Shape[];
   });
   const shapes = [shape(lid, open < 0.25 ? PALE : BONE, 0, flat(0.15))];
   if (open >= 0.25) {
-    shapes.push(shape(oval(x, y, ry * 0.95, ry * 0.95, undefined, 0, 14), PALE, 0, flat(0.35)));
-    shapes.push(shape(oval(x, y, Math.max(0.5, ry * 0.18), ry * 0.85, undefined, 0, 10), VOID, 0));
+    shapes.push(shape(oval(x, y, ry * 0.95, ry * 0.95, 14), PALE, 0, flat(0.35)));
+    shapes.push(shape(oval(x, y, Math.max(0.5, ry * 0.18), ry * 0.85, 10), VOID, 0));
   }
   return { shapes, over: glow(x, y, rx * 1.8, 0.35 + open * 0.4) };
 }
@@ -174,9 +174,9 @@ function choir(rng: Rng): Art {
   // Three singers, hooded, their lanterns behind their heads like halos.
   let over = '';
   for (const x of [-26, -4, 18]) {
-    shapes.push(shape(oval(x, -24, 9.5, 9.5, undefined, 0, 20), HALO, 0, { shade: backlit(at(x, -24), 10, 0.1) }));
+    shapes.push(shape(oval(x, -24, 9.5, 9.5, 20), HALO, 0, { shade: backlit(at(x, -24), 10, 0.1) }));
     shapes.push(shape([at(x - 6.5, -5), at(x - 5.6, -17), at(x - 2, -26), at(x, -29), at(x + 2, -26), at(x + 5.6, -17), at(x + 6.5, -5)], TAR, 0, flat(0.7)));
-    shapes.push(shape(oval(x, -18, 2.4, 3.4, undefined, 0, 10), VOID, 0));
+    shapes.push(shape(oval(x, -18, 2.4, 3.4, 10), VOID, 0));
     over += glow(x, -24, 16, 0.45);
   }
   // Lanterns at bow and stern, and their light in the water.
@@ -213,8 +213,8 @@ function kraken(rng: Rng, doom: number): Art {
   for (const a of arms) shapes.push(arm(a.line, a.w, SHADE, shade));
   shapes.push(...eyesAlong(arms[0]!.line, arms[0]!.w, 6, 1), ...eyesAlong(arms[2]!.line, arms[2]!.w, 5, -1));
   // The head and the mantle, which runs on past the window.
-  shapes.push(shape(oval(0, 100, 36, 62, undefined, 0, 28), SHADE, 24, { shade: backlit(at(0, 104), 50, 0.6) }));
-  shapes.push(shape(oval(body.x, body.y, 27, 22, undefined, 0, 24), SHADE, 22, { shade: backlit(body, 28, 0.62) }));
+  shapes.push(shape(oval(0, 100, 36, 62, 28), SHADE, 24, { shade: backlit(at(0, 104), 50, 0.6) }));
+  shapes.push(shape(oval(body.x, body.y, 27, 22, 24), SHADE, 22, { shade: backlit(body, 28, 0.62) }));
   // One eye, which opens as doom rises.
   const e = eye(0, 32, 10, doom / 15);
   shapes.push(...e.shapes);
@@ -233,7 +233,7 @@ function shrine(rng: Rng, doom: number): Art {
   // The rock, and a pool of lit water at the stone's foot.
   const rock = [at(-90, 130), at(-90, 58), at(-58, 50), at(-30, 54), at(0, 48), at(32, 54), at(60, 48), at(90, 56), at(90, 130)];
   shapes.push(shape(rock, ROCK, 13, { shade: towards(50, 120) }));
-  shapes.push(shape(oval(0, 62, 44, 7, undefined, 0, 22), PALE, 0, { shade: backlit(at(0, 62), 44, 0.1) }));
+  shapes.push(shape(oval(0, 62, 44, 7, 22), PALE, 0, { shade: backlit(at(0, 62), 44, 0.1) }));
   // The stone. Its left side shows at the top and its right side at the foot, and both can't be true.
   const front = [at(-22, -86), at(20, -92), at(26, 58), at(-24, 62)];
   shapes.push(shape([at(-35, -78), at(-22, -86), at(-23, -12), at(-36, -6)], STONE, 0, flat(0.35)));
@@ -242,8 +242,8 @@ function shrine(rng: Rng, doom: number): Art {
   shapes.push(shape(front, STONE, 12, { shade: backlit(at(0, -20), 60, 0.55) }));
   // Offerings: skulls, a shell, a fish's spine.
   for (const [x, y, s] of [[-44, 66, 1], [-30, 72, 0.8], [46, 70, 0.9]] as const) {
-    shapes.push(shape(oval(x, y, 5.5 * s, 4.6 * s, undefined, 0, 12), BONE, 0, flat(0.3)));
-    shapes.push(shape(oval(x - 2 * s, y - 0.5, 1.3 * s, 1.5 * s, undefined, 0, 8), VOID, 0), shape(oval(x + 2 * s, y - 0.5, 1.3 * s, 1.5 * s, undefined, 0, 8), VOID, 0));
+    shapes.push(shape(oval(x, y, 5.5 * s, 4.6 * s, 12), BONE, 0, flat(0.3)));
+    shapes.push(shape(oval(x - 2 * s, y - 0.5, 1.3 * s, 1.5 * s, 8), VOID, 0), shape(oval(x + 2 * s, y - 0.5, 1.3 * s, 1.5 * s, 8), VOID, 0));
   }
   shapes.push(shape([at(54, 82), ...Array.from({ length: 7 }, (_, i) => at(54 + Math.cos(Math.PI + (i / 6) * Math.PI) * 9, 82 + Math.sin(Math.PI + (i / 6) * Math.PI) * 8))], BONE, 0, flat(0.45)));
   // The carvings, lit from inside: a spiral that does not close, a lidded eye, and the sea.
@@ -277,9 +277,9 @@ function drowned(x: number, y: number, s: number, cut = Infinity, coins = false)
     shape(ribbon([P(3.3, -14), P(4, -10), P(4.3, -6)], () => 1.4 * s), WET, 0, flat(0.6)),
     shape(ribbon([P(1.8, -16), P(3, -11), P(2.2, -6), P(3, -3)], (t) => 0.9 * s * (1 - t * 0.6)), ['#6a8a5c', '#3a5440'], 0, flat(0.5)),
     shape([P(-3.5, -15), P(-3.3, -19), P(-1.6, -21.8), P(0.8, -22.6), P(2.9, -21.2), P(3.9, -18.4), P(3.7, -15)], WET, 0, { shade }),
-    shape(oval(x + 0.6 * s, Math.min(y - 17.8 * s, cut), 1.7 * s, 2.1 * s, undefined, 0, 12), VOID, 0),
+    shape(oval(x + 0.6 * s, Math.min(y - 17.8 * s, cut), 1.7 * s, 2.1 * s, 12), VOID, 0),
   ];
-  if (coins) for (const dx of [-0.3, 1.5]) out.push(shape(oval(x + dx * s, y - 18.2 * s, 0.5 * s, 0.5 * s, undefined, 0, 10), ['#d6b46a', '#8a6a34'], 0, flat(0.35)));
+  if (coins) for (const dx of [-0.3, 1.5]) out.push(shape(oval(x + dx * s, y - 18.2 * s, 0.5 * s, 0.5 * s, 10), ['#d6b46a', '#8a6a34'], 0, flat(0.35)));
   return out;
 }
 
@@ -288,14 +288,14 @@ function drownedPlate(rng: Rng): Art {
   const [horizon, shore] = [-40, 44];
   const shapes: Shape[] = [
     shape(WIDE(-150, horizon), NIGHT, 20, { shade: (p) => 0.1 + (horizon - p.y) / 120 }),
-    shape(oval(-30, -88, 9, 9, undefined, 0, 20), ['#d9d2b8', '#a9a28a', '#6f6a5c'], 0, { shade: (p) => 0.2 + (p.x + 39) / 40 }),
+    shape(oval(-30, -88, 9, 9, 20), ['#d9d2b8', '#a9a28a', '#6f6a5c'], 0, { shade: (p) => 0.2 + (p.x + 39) / 40 }),
     shape([at(-90, horizon), at(90, horizon), ...wave(-90, 90, shore, 2.4, 11, 10).reverse()], DEPTHS, 17, { shade: (p) => 0.75 - ((p.y - horizon) / (shore - horizon)) * 0.6 }),
     shape([...wave(-90, 90, shore, 2.4, 11, 10), at(90, 130), at(-90, 130)], SAND, 18, { shade: towards(shore, 130) }),
   ];
   // Wet footprints up the beach.
   for (let k = 0; k < 8; k++) {
     const t = k / 7;
-    shapes.push(shape(oval(2 - t * 26 + (k % 2 ? 3 : -3), shore + 12 + t * 34, 1.6 + t * 1.6, 0.9 + t * 0.9, undefined, 0, 8), ['#1d1b18'], 0));
+    shapes.push(shape(oval(2 - t * 26 + (k % 2 ? 3 : -3), shore + 12 + t * 34, 1.6 + t * 1.6, 0.9 + t * 0.9, 8), ['#1d1b18'], 0));
   }
   shapes.push(shape(ribbon(wave(-90, 90, shore - 1, 2.4, 11, 6), () => 3.2), BONE, 0, flat(0.15)));
   // From the farthest, still waist-deep, to the nearest, who has pennies on its eyes.
@@ -336,7 +336,7 @@ function sleeper(rng: Rng): Art {
     shapes.push(arm(outer, 10, BRUISE, shade), arm(inner, 7, BRUISE, shade), ...eyesAlong(outer, 10, 5, -s));
   }
   // The dead sun itself, and at its lower rim the edge of an eye.
-  shapes.push(shape(oval(c.x, c.y, 39, 39, undefined, 0, 36), VOID, 12, { shade: backlit(c, 39, 0.3) }));
+  shapes.push(shape(oval(c.x, c.y, 39, 39, 36), VOID, 12, { shade: backlit(c, 39, 0.3) }));
   const e = eye(0, c.y + 26, 15, 0.55);
   shapes.push(...e.shapes);
   let over = `<circle cx="${c.x}" cy="${c.y}" r="39" fill="none" stroke="#ffcf8a" stroke-width="2.6" class="pulse"/><circle cx="${c.x}" cy="${c.y}" r="44" fill="none" stroke="#ff9a5a" stroke-width="5" opacity=".15"/>`;
@@ -352,7 +352,7 @@ function ghostPlate(rng: Rng): Art {
   const moon = at(-20, -78);
   const shapes: Shape[] = [
     shape(WIDE(-150, sea), NIGHT, 17, { shade: (p) => Math.min(1, Math.hypot(p.x - moon.x, p.y - moon.y) / 130) }),
-    shape(oval(moon.x, moon.y, 30, 30, undefined, 0, 30), BONE, 9, { shade: backlit(moon, 30, 0.1) }),
+    shape(oval(moon.x, moon.y, 30, 30, 30), BONE, 9, { shade: backlit(moon, 30, 0.1) }),
     shape(WIDE(sea, 130), DEPTHS.slice(2), 17, { shade: towards(sea, 130) }),
   ];
   const lines: Point[][] = [];
@@ -423,7 +423,7 @@ function tidecallerPlate(rng: Rng): Art {
   for (let y = sea + 10; y < 92; y += 12 + rng.range(-2, 2)) lines.push(wave(-60, 8, y, 1, 5 + rng.range(0, 3)));
   // The boat: a white hull with a shell for a prow.
   shapes.push(shape([at(-48, sea - 6), at(-2, sea - 6), at(6, sea - 20), at(10, sea - 14), at(2, sea + 4), at(-44, sea + 4)], BONE, 8, flat(0.15)));
-  shapes.push(shape(oval(6, sea - 20, 6, 8, undefined, 0, 14), PALE, 0, flat(0.1)));
+  shapes.push(shape(oval(6, sea - 20, 6, 8, 14), PALE, 0, flat(0.1)));
   // Three priests, robed in white, singing.
   let over = '';
   for (const x of [-38, -26, -14]) {
@@ -473,17 +473,21 @@ function cracks(doom: number, rng: Rng): string {
   return d ? `<path d="${d}" fill="none" stroke="#e2efd8" stroke-width=".6" opacity=".5" transform="translate(.7 .7)"/><path d="${d}" fill="none" stroke="${LEAD}" stroke-width="1.4" stroke-linejoin="round"/>` : '';
 }
 
+/** The gradient over every pane of a plate. */
+const SHEEN = 'plate-pane';
+
 /** The whole plate, for a viewBox of PLATE_VIEWBOX. Darkens and cracks as `doom` rises. */
 function build(kind: PlateKind, doom: number): string {
   const rng = createRng(SEED[kind]);
   const art = BUILD[kind](rng, doom);
   const glass = outline(0);
-  let inner = art.shapes.map((s) => shards(s, rng)).join('');
-  for (const l of art.lines) inner += `<path d="M${l.map((p) => `${num(p.x)} ${num(p.y)}`).join('L')}" fill="none" stroke="${LEAD}" stroke-width="1.5" stroke-linecap="round"/>`;
+  let inner = art.shapes.map((s) => shards(s, rng, SHEEN)).join('');
+  for (const l of art.lines) inner += `<path d="${polyline(l)}" fill="none" stroke="${LEAD}" stroke-width="1.5" stroke-linecap="round"/>`;
   inner += art.over + cracks(doom, createRng(SEED[kind] + 99));
 
   let out =
-    `<defs><linearGradient id="pane" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#050818" stop-opacity=".45"/></linearGradient>` +
+    // Its own sheen: the map's `pane` gradient, which is lighter, may be in the same document, and would win.
+    `<defs><linearGradient id="${SHEEN}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#050818" stop-opacity=".45"/></linearGradient>` +
     `<radialGradient id="plate-glow"><stop offset="0" stop-color="${GLOW}" stop-opacity=".8"/><stop offset="1" stop-color="${GLOW}" stop-opacity="0"/></radialGradient>` +
     `<clipPath id="plate-window"><path d="${polygon(glass)}"/></clipPath></defs>`;
   out += `<g clip-path="url(#plate-window)">${inner}</g>`;
@@ -493,15 +497,15 @@ function build(kind: PlateKind, doom: number): string {
   const rot = Math.min(1, doom / 15) * 0.45;
   for (let i = 0; i < glass.length - 1; i++) {
     const bead = [outer[i]!, outer[i + 1]!, glass[i + 1]!, glass[i]!];
-    out += pane(polygon(bead), mix(i % 2 ? '#3a2b48' : '#2f5a4c', '#6f9c84', rot), 1.6);
+    out += pane(polygon(bead), mix(i % 2 ? '#3a2b48' : '#2f5a4c', '#6f9c84', rot), 1.6, SHEEN);
   }
   const apex = outer[13]!;
-  out += pane(polygon(oval(0, apex.y + 5, 5, 5, undefined, 0, 14)), '#7be0a0', 1.6);
-  out += `<path d="${polygon(glass)}" fill="none" stroke="${LEAD}" stroke-width="3.4" stroke-linejoin="round"/><path d="M${outer.map((p) => `${num(p.x)} ${num(p.y)}`).join('L')}" fill="none" stroke="${LEAD}" stroke-width="3.4" stroke-linejoin="round"/>`;
+  out += pane(polygon(oval(0, apex.y + 5, 5, 5, 14)), '#7be0a0', 1.6, SHEEN);
+  out += `<path d="${polygon(glass)}" fill="none" stroke="${LEAD}" stroke-width="3.4" stroke-linejoin="round"/><path d="${polyline(outer)}" fill="none" stroke="${LEAD}" stroke-width="3.4" stroke-linejoin="round"/>`;
 
   // The sill, with the plate's number and name let into it.
   const plate = PLATES[kind];
-  out += pane(polygon(rect(-HALF - 12, FOOT, 2 * HALF + 24, 34)), '#1c1a24', 3.4);
+  out += pane(polygon(rect(-HALF - 12, FOOT, 2 * HALF + 24, 34)), '#1c1a24', 3.4, SHEEN);
   out +=
     `<text x="0" y="${FOOT + 15}" text-anchor="middle" font-family="'IM Fell English', Georgia, serif" font-size="9" letter-spacing="2" fill="${BONE[2]}">PL. ${plate.numeral}</text>` +
     `<text x="0" y="${FOOT + 28}" text-anchor="middle" font-family="'IM Fell English', Georgia, serif" font-size="11.5" letter-spacing="2.4" fill="${BONE[0]}">${plate.caption}</text>`;

@@ -7,7 +7,7 @@
 
 import type { Point } from '../render/layout';
 
-export type Kind = 'spark' | 'splash' | 'ember' | 'smoke' | 'coin' | 'splinter' | 'gold';
+type Kind = 'spark' | 'splash' | 'ember' | 'smoke' | 'coin' | 'splinter' | 'gold';
 
 interface Particle {
   kind: Kind;
@@ -54,7 +54,7 @@ const RECIPES: Record<Kind, Recipe> = {
 /** The most particles alive at once. A burst past this is cut short rather than slowing the game. */
 const MAX = 260;
 
-const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 let canvas: HTMLCanvasElement | null = null;
 let ctx: CanvasRenderingContext2D | null = null;
@@ -190,11 +190,8 @@ export function burst(at: Point | null, kind: Kind, scale = 1): void {
 }
 
 /** Sends coins from one point to another, such as from a card to the purse. */
-export function fly(from: Point | null, to: Point | null, count: number, onarrive?: () => void): void {
-  if (!from || !to || !ctx || reducedMotion() || count <= 0) {
-    onarrive?.();
-    return;
-  }
+export function fly(from: Point | null, to: Point | null, count: number): void {
+  if (!from || !to || !ctx || reducedMotion() || count <= 0) return;
   const recipe = RECIPES.coin;
   const shown = Math.min(count, 8);
   for (let i = 0; i < shown; i++) {
@@ -206,7 +203,6 @@ export function fly(from: Point | null, to: Point | null, count: number, onarriv
     p.age = -i * 0.07;
     p.life = 0.75;
   }
-  if (onarrive) setTimeout(onarrive, 750 + shown * 70);
   start();
 }
 

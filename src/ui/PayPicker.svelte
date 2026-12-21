@@ -26,7 +26,6 @@
   }
   let { currency, cost, purse, islands, chosen, problem, ontoggle }: Props = $props();
 
-  const word = $derived(currency === 'coin' ? 'coin' : 'mana');
   const paidByIslands = $derived(islands.filter((i) => chosen.includes(i.key)).reduce((n, i) => n + i[currency], 0));
   const owed = $derived(Math.max(0, cost - paidByIslands));
   /** Islands that would add nothing here. */
@@ -36,7 +35,7 @@
 <div class="pay">
   {#if islands.length > 0}
     <p class="note">
-      Spend islands for their {word}. A spent island is ready again next year, but cannot pay for anything else until
+      Spend islands for their {currency}. A spent island is ready again next year, but cannot pay for anything else until
       then{currency === 'coin' ? ', cards included' : ''}.
     </p>
     <ul>

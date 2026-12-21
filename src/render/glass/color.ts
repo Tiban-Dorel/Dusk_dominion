@@ -2,8 +2,6 @@
 
 export const channels = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
 
-export const rgb = channels;
-
 export function mix(a: string, b: string, t: number): string {
   const [x, y] = [channels(a), channels(b)];
   return '#' + x.map((v, i) => Math.round(v + (y[i]! - v) * t).toString(16).padStart(2, '0')).join('');

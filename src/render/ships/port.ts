@@ -1,7 +1,8 @@
 import { createRng } from '../../engine/rng';
-import { num } from '../shapes';
+import { num, polygon } from '../shapes';
 import { pennant, stand } from './carved';
-import { at, clip, EDGE, line, part, rect } from './wood';
+import { at, rect } from '../glass/shapes';
+import { clip, EDGE, line, part } from './wood';
 
 const STONE = ['#d9cbb4', '#a8957e', '#6e5d52'];
 const LAMP = '#ffd870';
@@ -27,7 +28,7 @@ function quay(x: number, y: number, w: number, h: number): string {
 function warehouse(x: number, base: number, w: number, h: number, rng: ReturnType<typeof createRng>, accent: string): string {
   const top = base - h;
   const roof = [at(x - 5, top + 1), at(x + w / 2, top - h * 0.62), at(x + w + 5, top + 1)];
-  const [def, use] = clip(`M${roof.map((p) => `${num(p.x)} ${num(p.y)}`).join('L')}Z`);
+  const [def, use] = clip(polygon(roof));
   let shingles = '';
   for (let k = 1; k < 5; k++) {
     const y = top + 1 - (h * 0.62 * k) / 5;
@@ -53,8 +54,8 @@ function lighthouse(x: number, base: number, accent: string): string {
   const bands = [0.2, 0.55].map((t) => [at2(t, -1), at2(t, 1), at2(t + 0.16, 1), at2(t + 0.16, -1)]);
   const top = base - h;
   return (
-    `<path d="M${body.map((p) => `${num(p.x)} ${num(p.y)}`).join('L')}Z" fill="url(#linen)" stroke="${EDGE}" stroke-width="1.3"/>` +
-    bands.map((b) => `<path d="M${b.map((p) => `${num(p.x)} ${num(p.y)}`).join('L')}Z" fill="${accent}" stroke="${EDGE}" stroke-width=".8"/>`).join('') +
+    `<path d="${polygon(body)}" fill="url(#linen)" stroke="${EDGE}" stroke-width="1.3"/>` +
+    bands.map((b) => `<path d="${polygon(b)}" fill="${accent}" stroke="${EDGE}" stroke-width=".8"/>`).join('') +
     `<circle cx="${x}" cy="${top - 7}" r="15" fill="${LAMP}" opacity=".22"/>` +
     `<rect x="${x - 8}" y="${top - 1}" width="16" height="3" fill="url(#w-walnut)" stroke="${EDGE}" stroke-width=".8"/>` +
     `<path d="M${x - 7} ${top - 1}v-4h14v4" fill="none" stroke="${EDGE}" stroke-width=".8"/>` +

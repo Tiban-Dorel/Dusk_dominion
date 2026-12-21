@@ -1,6 +1,6 @@
 import type { Rng } from '../../engine/rng';
 import type { Point } from '../layout';
-import { num, polygon, pt } from '../shapes';
+import { num, polygon, polyline } from '../shapes';
 
 /** Wood and linen for the carved ship models. */
 /** Wooden ship pieces, in four designs from plain toy to carved model. */
@@ -55,16 +55,13 @@ function grain(d: string, pts: readonly Point[], wood: Wood, dir: 'h' | 'v', rng
   return `${def}<path d="${lines}" ${use} fill="none" stroke="${WOODS[wood][2]}" stroke-width=".6" opacity="${opacity}"/>`;
 }
 
-export function part(pts: readonly Point[], wood: Wood, dir: 'h' | 'v', rng: Rng, fill?: string): string {
+export function part(pts: readonly Point[], wood: Wood, dir: 'h' | 'v', rng: Rng): string {
   const d = polygon(pts);
   return (
-    `<path d="${d}" fill="${fill ?? `url(#w-${wood})`}" stroke="${EDGE}" stroke-width="1.3" stroke-linejoin="round"/>` +
+    `<path d="${d}" fill="url(#w-${wood})" stroke="${EDGE}" stroke-width="1.3" stroke-linejoin="round"/>` +
     grain(d, pts, wood, dir, rng) +
     `<path d="${d}" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width=".8" transform="translate(.8 .8)"/>`
   );
 }
 
-export const rect = (x: number, y: number, w: number, h: number) => [at(x, y), at(x + w, y), at(x + w, y + h), at(x, y + h)];
-
-export const line = (p: Point[], w = 1, color = ROPE) => `<path d="M${p.map(pt).join('L')}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round"/>`;
-export const at = (x: number, y: number): Point => ({ x, y });
+export const line = (p: Point[], w = 1, color = ROPE) => `<path d="${polyline(p)}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round"/>`;

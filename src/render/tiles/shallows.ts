@@ -17,8 +17,8 @@ export function shallows(rng: Rng): Medallion {
     shapes.push(shape(turtle(ribbon([at(s * 13, -12), at(s * 27, -22), at(s * 37, -16)], leafWidth(10))), skin, 0, flat(0.5)));
     shapes.push(shape(turtle(ribbon([at(s * 11, 16), at(s * 19, 25), at(s * 22, 32)], leafWidth(7))), skin, 0, flat(0.6)));
   }
-  shapes.push(shape(turtle(oval(0, -31, 6.5, 8.5, undefined, 0, 12)), skin, 0, flat(0.3)));
-  const shell = turtle(oval(0, 0, 19, 25, undefined, 0, 24));
+  shapes.push(shape(turtle(oval(0, -31, 6.5, 8.5, 12)), skin, 0, flat(0.3)));
+  const shell = turtle(oval(0, 0, 19, 25, 24));
   shapes.push(shape(shell, ['#f4dc8e', '#c39a4e', '#80603a', '#4a3a2e'], 8.5, { shade: (p) => Math.hypot(p.x - 0, p.y - 2) / 24 }));
   shapes.push(...fish(-30, -34, 0.8, 1, ['#ffb08a', '#f2785a']), ...fish(36, 30, 0.7, -1, ['#ffb08a', '#f2785a']));
   return { shapes, beads: ['#fff2c8', '#8fdcc6'] };

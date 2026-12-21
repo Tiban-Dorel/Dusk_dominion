@@ -33,8 +33,9 @@ function cell(site: Point, others: readonly Point[], start?: Point[], reach = 80
   return poly;
 }
 
-export const pane = (d: string, fill: string, lead = 2.2) =>
-  `<path d="${d}" fill="${fill}"/><path d="${d}" fill="url(#pane)" stroke="${LEAD}" stroke-width="${lead}" stroke-linejoin="round"/>`;
+/** A pane of glass: its colour, then the sheen of `gradient` over it and the lead around it. */
+export const pane = (d: string, fill: string, lead = 2.2, gradient = 'pane') =>
+  `<path d="${d}" fill="${fill}"/><path d="${d}" fill="url(#${gradient})" stroke="${LEAD}" stroke-width="${lead}" stroke-linejoin="round"/>`;
 
 export const litFromLeft = (pts: readonly Point[]) => {
   const xs = pts.map((p) => p.x);
@@ -43,14 +44,14 @@ export const litFromLeft = (pts: readonly Point[]) => {
   return (p: Point) => ((p.x - x0) / w) * 0.75 + ((p.y - y0) / h) * 0.3;
 };
 
-/** A shape cut into shards along a Voronoi pattern of its own. */
-export function shards(s: Shape, rng: Rng): string {
+/** A shape cut into shards along a Voronoi pattern of its own, each pane lit by the `gradient` sheen. */
+export function shards(s: Shape, rng: Rng, gradient = 'pane'): string {
   const shade = s.shade ?? litFromLeft(s.pts);
   const whole = polygon(s.pts);
   let out = '';
   if (s.grain === 0) {
     const c = s.pts.reduce((a, p) => ({ x: a.x + p.x / s.pts.length, y: a.y + p.y / s.pts.length }), { x: 0, y: 0 });
-    return pane(whole, ramp(s.colors, shade(c)), 1.8);
+    return pane(whole, ramp(s.colors, shade(c)), 1.8, gradient);
   }
   const xs = s.pts.map((p) => p.x);
   const ys = s.pts.map((p) => p.y);
@@ -65,7 +66,7 @@ export function shards(s: Shape, rng: Rng): string {
     const shard = cell(site, sites, s.pts, 9 * g * g);
     if (shard.length < 3) continue;
     const c = shard.reduce((a, p) => ({ x: a.x + p.x / shard.length, y: a.y + p.y / shard.length }), { x: 0, y: 0 });
-    out += pane(polygon(shard), ramp(s.colors, shade(c) + rng.range(-0.12, 0.12)), 1.7);
+    out += pane(polygon(shard), ramp(s.colors, shade(c) + rng.range(-0.12, 0.12)), 1.7, gradient);
   }
   return out + `<path d="${whole}" fill="none" stroke="${LEAD}" stroke-width="3" stroke-linejoin="round"/>`;
 }
@@ -98,4 +99,5 @@ export function seaPanes(center: Point): string {
 }
 
 export const inHex = (body: string) => `<g clip-path="url(#hex-face)">${body}</g>`;
-export const rim = () => `<path d="${hexPath(HEX_SIZE - 3.75, 7)}" fill="none" stroke="${LEAD}" stroke-width="4.5"/>`;
+/** The lead rim around every tile. */
+export const RIM = `<path d="${hexPath(HEX_SIZE - 3.75, 7)}" fill="none" stroke="${LEAD}" stroke-width="4.5"/>`;

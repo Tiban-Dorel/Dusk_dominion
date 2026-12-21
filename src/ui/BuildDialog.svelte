@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import type { FactionId } from '../engine/factions';
   import { CAPTAIN, HULL_IDS, HULLS, fleetSize, fleetWords, type Fleet, type HullId } from '../engine/hulls';
-  import { drawPort } from '../render/ship';
+  import { drawCaptain, drawShip, drawTroop } from '../render/ship';
   import PayPicker, { type Isle } from './PayPicker.svelte';
 
   interface Props {
@@ -81,7 +81,7 @@
     {@const hull = hulls[id]}
     {@const n = ships[id] ?? 0}
     <div class="stepper" class:locked={hull.locked !== null}>
-      <svg viewBox="-50 -42 100 84" aria-hidden="true"><g transform="scale({SCALE[id]})">{@html drawPort(faction)}</g></svg>
+      <svg viewBox="-50 -42 100 84" aria-hidden="true"><g transform="scale({SCALE[id]})">{@html drawShip(faction)}</g></svg>
       <span class="what">
         {HULLS[id].name}
         <small>{hull.locked ?? `${coins(hull.cost)}. ${HULLS[id].role}.`}</small>
@@ -94,10 +94,7 @@
     </div>
   {/each}
   <div class="stepper">
-    <svg viewBox="0 0 48 48" aria-hidden="true">
-      <path d="M14 42V8" stroke="#f7e6d3" stroke-width="3" stroke-linecap="round" />
-      <path d="M15 8h22l-6 8 6 8H15Z" fill="var(--sun)" stroke="#0d1226" stroke-width="1.6" />
-    </svg>
+    <svg viewBox="-36 -112 72 116" aria-hidden="true">{@html drawTroop(faction)}</svg>
     <span class="what">
       Troops
       <small><span class="num">{perCoin}</span> for a coin; room aboard for <span class="num">{room - captains}</span></small>
@@ -107,11 +104,7 @@
     <button aria-label="One troop more" disabled={troops + captains >= room} onclick={() => set(ships, troops + 1)}>+</button>
   </div>
   <div class="stepper" class:locked={captainsLeft === 0 && captains === 0}>
-    <svg viewBox="0 0 48 48" aria-hidden="true">
-      <path d="M6 26Q24 8 42 26Q34 22 24 24Q14 22 6 26Z" fill="#1b1420" stroke="var(--sun)" stroke-width="1.6" stroke-linejoin="round" />
-      <path d="M12 24Q24 30 36 24" fill="none" stroke="var(--sun)" stroke-width="1.6" />
-      <circle cx="24" cy="18" r="2.6" fill="#f7e6d3" />
-    </svg>
+    <svg viewBox="-36 -118 72 122" aria-hidden="true">{@html drawCaptain(faction)}</svg>
     <span class="what">
       {CAPTAIN.name}
       <small>{captainsLeft === 0 && captains === 0 ? 'Your crews already follow every captain they can.' : `${coins(captainCost)}. Hits easily, shrugs off a hit.`}</small>

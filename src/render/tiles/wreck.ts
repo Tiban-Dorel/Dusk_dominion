@@ -15,9 +15,9 @@ export function shipwreck(rng: Rng): Medallion {
   const lines = [tilt([at(-48, 4), at(-10, 4), at(24, 3)]), tilt([at(-44, 13), at(-10, 14), at(22, 13)]), tilt([at(-36, 21), at(-6, 22), at(18, 21)])];
   for (const x of [8, 16]) lines.push(tilt([at(x, -7), at(x + 2, 10), at(x - 2, 26)]));
   shapes.push(shape(tilt(rect(-40, 4, 6, 5)), VOID, 0), shape(tilt(rect(-24, 4, 6, 5)), VOID, 0));
-  shapes.push(shape(oval(26, 38, 17, 13, undefined, 0, 20), ['#fff6c0', '#ffd870', '#c0904a'], 0, flat(0.1)));
+  shapes.push(shape(oval(26, 38, 17, 13, 20), ['#fff6c0', '#ffd870', '#c0904a'], 0, flat(0.1)));
   shapes.push(shape([at(16, 33), at(38, 33), at(35, 21), at(14, 25)], WOOD, 0, flat(0.7)));
-  for (let i = 0; i < 6; i++) shapes.push(shape(oval(18 + i * 3.4, 33 + (i % 2) * -1.6, 3.2, 2.2, undefined, 0, 10), GOLD, 0, flat(i % 3 ? 0.4 : 0)));
+  for (let i = 0; i < 6; i++) shapes.push(shape(oval(18 + i * 3.4, 33 + (i % 2) * -1.6, 3.2, 2.2, 10), GOLD, 0, flat(i % 3 ? 0.4 : 0)));
   shapes.push(shape(rect(16, 34, 22, 13), WOOD, 0, flat(0.3)), shape(rect(16, 39, 22, 3), GOLD, 0, flat(0.4)));
   shapes.push(...fish(-30, -36, 0.8, 1, ['#c0e0d0', '#7fb0a8']), ...fish(-14, -44, 0.6, 1, ['#c0e0d0', '#7fb0a8']), ...bubbles(rng, 3, 8, -24));
   return { shapes, lines, beads: ['#ffd04a', '#8a5444'] };

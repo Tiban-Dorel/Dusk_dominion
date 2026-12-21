@@ -22,6 +22,7 @@ export interface Insets {
 
 const MIN_SCALE = 0.15;
 const MAX_SCALE = 4;
+const clampScale = (scale: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
 
 export const toWorld = (camera: Camera, p: Point): Point => ({
   x: (p.x - camera.x) / camera.scale,
@@ -36,7 +37,7 @@ export const pan = (camera: Camera, dx: number, dy: number): Camera => ({
 
 /** Zooms while keeping the world point under `anchor` still. */
 export function zoomAt(camera: Camera, anchor: Point, factor: number): Camera {
-  const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, camera.scale * factor));
+  const scale = clampScale(camera.scale * factor);
   const k = scale / camera.scale;
   return { scale, x: anchor.x - (anchor.x - camera.x) * k, y: anchor.y - (anchor.y - camera.y) * k };
 }
@@ -48,7 +49,7 @@ export function fit(bounds: Bounds, view: Size, insets: Insets): Camera {
   const freeWidth = view.width - insets.left - insets.right;
   const freeHeight = view.height - insets.top - insets.bottom;
   const raw = Math.min(freeWidth / width, freeHeight / height);
-  const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, raw));
+  const scale = clampScale(raw);
   return {
     scale,
     x: insets.left + freeWidth / 2 - ((bounds.minX + bounds.maxX) / 2) * scale,
@@ -81,7 +82,7 @@ export function lerpCamera(from: Camera, to: Camera, t: number, mid: Point): Cam
 
 /** A camera that puts a world point in the middle of the free space, at a given scale. */
 export function centerOn(point: Point, scale: number, view: Size, insets: Insets): Camera {
-  const s = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
+  const s = clampScale(scale);
   const cx = insets.left + (view.width - insets.left - insets.right) / 2;
   const cy = insets.top + (view.height - insets.top - insets.bottom) / 2;
   return { scale: s, x: cx - point.x * s, y: cy - point.y * s };

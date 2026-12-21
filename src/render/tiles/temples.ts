@@ -5,7 +5,7 @@ import { DARK_DEEP, DEEP, GOLD, MARBLE, MOSSY, type Medallion, WET_SAND, bubbles
 function temple(rng: Rng, ruined: boolean): Medallion {
   const stone = ruined ? MOSSY : MARBLE;
   const shapes = [full(ruined ? DARK_DEEP : DEEP, 17)];
-  if (!ruined) for (const x of [-30, 2, 28]) shapes.push(shape([at(x - 4, -80), at(x + 4, -80), at(x + 16, 80), at(x - 10, 80)], ruined ? ['#3a8a99', '#2f6f86'] : ['#bff0dc', '#8fdcc6'], 0, flat(0.4)));
+  if (!ruined) for (const x of [-30, 2, 28]) shapes.push(shape([at(x - 4, -80), at(x + 4, -80), at(x + 16, 80), at(x - 10, 80)], ['#bff0dc', '#8fdcc6'], 0, flat(0.4)));
   shapes.push(shape([at(-80, 46), at(80, 42), at(80, 80), at(-80, 80)], WET_SAND, 14, { shade: fromTop(40, 70) }));
   shapes.push(shape(rect(-18, -8, 36, 38), ruined ? ['#62c2b0', '#2f6f86', '#17497f'] : ['#ffffff', '#d8fff4', '#7fe0d0'], 10, { shade: (p) => Math.hypot(p.x, p.y - 12) / 26 }));
   for (const [y, w] of [[28, 70], [34, 80], [40, 90]] as const) shapes.push(shape(rect(-w / 2, y, w, 6), stone, 0, flat(0.2 + (y - 28) / 30)));

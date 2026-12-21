@@ -25,13 +25,11 @@
     suggest: (cost: number) => string[] | null;
     /** Why a cost cannot be paid with these islands and the kept mana, or null. */
     problem: (cost: number, keys: readonly string[]) => string | null;
-    /** News to tell in the market, if any. */
-    news: string;
     onbuy: (cardId: number, keys: readonly string[]) => void;
     onlearn: (techId: TechId, keys: readonly string[]) => void;
     ondone: () => void;
   }
-  let { wares, mana, islands, price, techPrice, suggest, problem, news, onbuy, onlearn, ondone }: Props = $props();
+  let { wares, mana, islands, price, techPrice, suggest, problem, onbuy, onlearn, ondone }: Props = $props();
 
   const costOf = (w: Ware) => (isTech(w) ? techPrice(w.tech) : price(w.kind));
   const nameOf = (w: Ware) => (isTech(w) ? TECHS[w.tech].name : CARDS[w.kind].name);
@@ -81,7 +79,6 @@
   good once bought; only those open to you ever come face up. Each year the oldest card nobody bought sinks out of the
   market.
 </p>
-{#if news}<p class="news">{news}</p>{/if}
 
 <div class="purse">
   <svg viewBox="0 0 48 48" aria-hidden="true">{@html MANA_ICON}</svg>
@@ -168,9 +165,6 @@
     margin-top: 8px;
     font-size: 1.05rem;
     line-height: 1.4;
-  }
-  .news {
-    color: var(--sun);
   }
   .purse {
     display: flex;

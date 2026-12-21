@@ -18,7 +18,7 @@ export function haunted(rng: Rng): Medallion {
   shapes.push(...nudge(shape(ribbon([at(-18, 4), at(-30, 0), at(-36, -10)], leafWidth(7)), GHOST, 0, flat(0.5))));
   shapes.push(...nudge(shape(ribbon([at(14, 6), at(26, 12), at(34, 6)], leafWidth(7)), GHOST, 0, flat(0.5))));
   shapes.push(...nudge(shape(sheet, GHOST, 9, { shade: (p) => (p.x + 20) / 50 + (p.y + 24) / 120 })));
-  shapes.push(...nudge(shape(oval(-8, -8, 3.6, 5.4, undefined, 0, 10), VOID, 0), shape(oval(4, -8, 3.6, 5.4, undefined, 0, 10), VOID, 0), shape(oval(-2, 5, 4, 5.5, undefined, 0, 10), VOID, 0)));
-  for (const [x, y] of [[26, -36], [-26, 4], [30, 24]] as const) shapes.push(shape(oval(x, y, 3.4, 4.4, undefined, 0, 10), ['#f4ffb0', '#b4f46a'], 0, flat(0.2)));
+  shapes.push(...nudge(shape(oval(-8, -8, 3.6, 5.4, 10), VOID, 0), shape(oval(4, -8, 3.6, 5.4, 10), VOID, 0), shape(oval(-2, 5, 4, 5.5, 10), VOID, 0)));
+  for (const [x, y] of [[26, -36], [-26, 4], [30, 24]] as const) shapes.push(shape(oval(x, y, 3.4, 4.4, 10), ['#f4ffb0', '#b4f46a'], 0, flat(0.2)));
   return { shapes, beads: ['#b4f4d0', '#5c4a78'] };
 }

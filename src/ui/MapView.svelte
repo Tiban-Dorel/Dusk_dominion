@@ -6,6 +6,7 @@
   import { CENTER, hexDistance, hexKey, type Hex } from '../engine/hex';
   import { ISLANDS, TERRAIN_NAMES, worthOf, type GameMap, type Tile } from '../engine/map';
   import type { OldOneId } from '../engine/deep';
+  import { hullOf } from '../engine/hulls';
   import { DEEP_COLOR, drawMaw, drawShrine, HORROR_DEFS } from '../render/deep';
   import { FACTION_ART } from '../render/factions';
   import { ACTION_TOKEN, COIN_ICON, MANA_ICON } from '../render/icons';
@@ -13,9 +14,10 @@
   import { PALETTE } from '../render/palette';
   import { discard, loadSvg, paint, release } from '../render/raster';
   import { hexPath } from '../render/shapes';
-  import { ANCHORAGE, drawPort } from '../render/ship';
-  import { drawTile, TILE_DEFS } from '../render/tiles';
+  import { ANCHORAGE, drawCaptain, drawPort, drawTroop } from '../render/ship';
+  import { drawTile, TILE_ART_DEFS, TILE_DEFS } from '../render/tiles';
   import { bearing } from './bearing';
+  import { reducedMotion } from './fx';
   import { centerOn, clamp, fit, lerpCamera, pan, toWorld, zoomAt, type Camera, type Insets } from './camera';
   import { boardPatch, covers, detailPatch, placement, sharpEnough, type Patch } from './detail';
   import ShipSprite from './ShipSprite.svelte';
@@ -96,7 +98,9 @@
 
   const bounds = $derived(boundsOf(map.tiles.map((t) => t.hex)));
   const view = $derived({ width, height });
-  const camera = $derived(moved ? clamp(moved, bounds, view) : fit(bounds, view, insets));
+  /** The whole map, framed in the room the bars leave. */
+  const fitted = $derived(fit(bounds, view, insets));
+  const camera = $derived(moved ? clamp(moved, bounds, view) : fitted);
   $effect(() => {
     zoomed = moved !== null;
   });
@@ -150,7 +154,6 @@
   let contextGone = false;
   /** Past 3, extra pixels are invisible and cost memory. */
   const pixelRatio = () => Math.min(3, window.devicePixelRatio || 1);
-  const fitted = $derived(fit(bounds, view, insets));
 
   /** The tiles that reach into a patch, placed on the map. */
   function artIn(patch: Patch): string {
@@ -180,7 +183,7 @@
       detail = null;
     }
     const job = ++boardJob;
-    loadSvg(TILE_DEFS, artIn(want), want)
+    loadSvg(TILE_ART_DEFS, artIn(want), want)
       .then((image) => {
         if (job !== boardJob) return discard(image);
         paint(canvas, image);
@@ -214,7 +217,7 @@
       const want = detailPatch(cam, size, base, ratio);
       if (!want) return;
       const job = ++detailJob;
-      loadSvg(TILE_DEFS, artIn(want), want)
+      loadSvg(TILE_ART_DEFS, artIn(want), want)
         .then((image) => {
           if (job !== detailJob) return discard(image);
           paint(canvas, image);
@@ -310,22 +313,29 @@
   const ringOf = (owner: PlayerId) => (owner === DEEP ? DEEP_COLOR : RING[factionOf(owner)]);
   const selectedAt = $derived(selected && hexToPoint(selected.hex));
   const targetTiles = $derived(targets.flatMap((hex) => byKey.get(hexKey(hex)) ?? []));
-  const fleet = $derived(
-    ships.map((ship) => {
+  /** Where ships float on a tile, from its centre: lower down on islands and in port. */
+  const anchorOf = (hex: Hex): Point => {
+    const key = hexKey(hex);
+    return ports.some((p) => hexKey(p.hex) === key) ? { x: 0, y: MOORING } : ANCHORAGE[byKey.get(key)?.terrain ?? 'sea'];
+  };
+  const fleet = $derived.by(() => {
+    const byTile = new Map<string, Ship[]>();
+    for (const s of ships) {
+      const key = hexKey(s.hex);
+      byTile.set(key, [...(byTile.get(key) ?? []), s]);
+    }
+    return ships.map((ship) => {
       const tile = hexToPoint(ship.hex);
-      const key = hexKey(ship.hex);
-      const inPort = ports.some((p) => hexKey(p.hex) === key);
-      const anchor = inPort ? { x: 0, y: MOORING } : ANCHORAGE[byKey.get(key)?.terrain ?? 'sea'];
-      const moored = ships.filter((s) => hexKey(s.hex) === key);
+      const anchor = anchorOf(ship.hex);
+      const moored = byTile.get(hexKey(ship.hex))!;
       const { scale, spots } = BERTHS[Math.min(moored.length, BERTHS.length) - 1]!;
       const place = moored.indexOf(ship);
       const [dx, dy] = spots[place % spots.length]!;
       const row = Math.floor(place / spots.length) * 16;
       return { ship, scale, at: { x: tile.x + anchor.x + dx, y: tile.y + anchor.y + dy + row } };
-    }),
-  );
+    });
+  });
 
-  const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
   let tween = 0;
 
@@ -393,9 +403,7 @@
   export function shipPoint(hex: Hex): Point | null {
     const middle = screenOf(hex);
     if (!middle) return null;
-    const key = hexKey(hex);
-    const inPort = ports.some((p) => hexKey(p.hex) === key);
-    const anchor = inPort ? { x: 0, y: MOORING } : ANCHORAGE[byKey.get(key)?.terrain ?? 'sea'];
+    const anchor = anchorOf(hex);
     return { x: middle.x + anchor.x * camera.scale, y: middle.y + anchor.y * camera.scale };
   }
 
@@ -585,16 +593,23 @@
         {/each}
         {#each garrisons as garrison (hexKey(garrison.hex))}
           {@const at = hexToPoint(garrison.hex)}
-          <!-- A banner planted on the island, with the number of troops holding it. -->
-          <g transform="translate({at.x - 52} {at.y - 66})" aria-hidden="true">
-            <path d="M0 18V-16" stroke="#f7e6d3" stroke-width="2.6" stroke-linecap="round" />
-            <path d="M1 -16h22l-5 7 5 7H1Z" fill={ringOf(garrison.owner)} stroke="#0d1226" stroke-width="1.4" />
-            <circle cx="0" cy="18" r="12" fill="#0d1226e0" stroke={ringOf(garrison.owner)} stroke-width="2.4" />
-            <text y="23.5" text-anchor="middle" class="count">{garrison.count}</text>
-            {#if (garrison.captains ?? 0) > 0}
-              <!-- A captain ashore: a tricorn on the banner. -->
-              <path d="M5 -6Q12 -16 19 -6Q15 -8 12 -7Q9 -8 5 -6Z" fill="#f0b55a" stroke="#0d1226" stroke-width=".8" />
+          {@const captains = garrison.captains ?? 0}
+          {@const kind = garrison.owner === DEEP ? 'deep' : factionOf(garrison.owner)}
+          <!-- Carved figures standing on the island: a troop or two, the captain in front, and how many hold it. -->
+          <g transform="translate({at.x - 52} {at.y - 40})" aria-hidden="true">
+            {#if garrison.count - captains > 1}
+              <g transform="translate(-14 -6) scale(.36)">{@html drawTroop(kind)}</g>
             {/if}
+            {#if garrison.count - captains > 0}
+              <g transform="translate({captains > 0 ? -2 : 4} -2) scale(.4)">{@html drawTroop(kind)}</g>
+            {/if}
+            {#if captains > 0 && kind !== 'deep'}
+              <g transform="translate(14 0) scale(.42)">{@html drawCaptain(kind)}</g>
+            {/if}
+            <g transform="translate(-20 -4)">
+              <circle r="10.5" fill="#0d1226e0" stroke={ringOf(garrison.owner)} stroke-width="2.4" />
+              <text y="5" text-anchor="middle" class="count">{garrison.count}</text>
+            </g>
           </g>
         {/each}
         {#each foundering as hex (hexKey(hex))}
@@ -654,10 +669,11 @@
             horror={ship.owner === DEEP ? (ship.horror ?? 'cultist') : null}
             hp={ship.hp ?? null}
             faded={ship.id === grabbedShip}
-            troops={ship.troops ?? 0}
-            plated={ship.plated ?? false}
-            hull={ship.hull ?? 'brigantine'}
+            troops={ship.troops}
+            plated={ship.plated}
+            hull={hullOf(ship)}
             captains={ship.captains ?? 0}
+            stunned={ship.stunned ?? false}
           />
         {/each}
       </g>

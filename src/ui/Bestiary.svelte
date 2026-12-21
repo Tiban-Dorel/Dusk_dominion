@@ -9,6 +9,7 @@
 </script>
 
 <script lang="ts">
+  import { HIT_ABOVE } from '../engine/battle';
   import { DROWNED, HORRORS, OLD_ONES, type OldOneId } from '../engine/deep';
   import { drawPlate, PLATE_VIEWBOX, PLATES } from '../render/plates';
 
@@ -31,7 +32,7 @@
     }
     const h = HORRORS[beast.kind];
     const hp = beast.hp ?? h.hp;
-    const hits = 8 - h.sharpen;
+    const hits = HIT_ABOVE + 1 - h.sharpen;
     const parts = [
       `${h.dice} ${h.dice === 1 ? 'die' : 'dice'}, hitting on ${hits}+`,
       h.hp > 1 && `${hp} ${hp === 1 ? 'hit' : 'hits'} left`,

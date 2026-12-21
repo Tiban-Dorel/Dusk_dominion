@@ -3,13 +3,13 @@ import { callers, DEEP, DOOM_MAX, galleonDice, HORRORS, isLoneSloop, isWater, mu
 import type { FactionId } from './factions';
 import {
   buildCost, buildSites, canBuild, captainsLeft, cardPicks, cardRoutes, cardTargets, carriable, garrisonAt, holdOfShip,
-  islandsHeld, islandWorth, isIslandAt, isTech, payment, readyIslands, priceOf, roomAt, routes, stats, techCost,
+  islandsHeld, islandWorth, isTech, payment, readyIslands, priceOf, roomAt, routes, stats, techCost,
   techLock, toAct, troopRoom, type Action, type Claim, type Fleet, type Game, type Garrison, type PlayerId, type Port, type Ship,
 } from './game';
 import { HULL_IDS, HULLS, hullOf } from './hulls';
 import { knowsHull } from './stats';
-import { CENTER, hexDistance, hexKey, type Hex } from './hex';
-import { ISLANDS, isRisen } from './map';
+import { CENTER, hexDistance, hexKey, includesHex, sameHex, type Hex } from './hex';
+import { isIslandAt, ISLANDS, isRisen, terrainAt } from './map';
 import type { ObjectiveId } from './objectives';
 import { createRng, hashSeed } from './rng';
 import { TECH_IDS, TECHS, type TechId } from './tech';
@@ -141,7 +141,7 @@ export function chooseAction(game: Game): Action {
       let left = troops + captains;
       let leaders = captains;
       const boarded = fleet.map((s) => {
-        if (s.owner !== me || hexKey(s.hex) !== hexKey(at) || left <= 0) return s;
+        if (s.owner !== me || !sameHex(s.hex, at) || left <= 0) return s;
         const take = Math.min(left, holdOfShip(game, s) - s.troops);
         if (take <= 0) return s;
         left -= take;
@@ -183,7 +183,7 @@ function sailOutlook(game: Game, me: PlayerId, now: Outlook, ids: readonly numbe
     for (const g of garrisons.filter((g) => g.owner === me)) {
       let left = g.count;
       ships = ships.map((s) => {
-        if (!ids.includes(s.id) || hexKey(s.hex) !== hexKey(g.hex) || left <= 0) return s;
+        if (!ids.includes(s.id) || !sameHex(s.hex, g.hex) || left <= 0) return s;
         const take = Math.min(left, holdOfShip(game, s) - s.troops);
         left -= take;
         return { ...s, troops: s.troops + take };
@@ -192,23 +192,23 @@ function sailOutlook(game: Game, me: PlayerId, now: Outlook, ids: readonly numbe
     }
   }
   ships = ships.map((s) => (ids.includes(s.id) ? { ...s, hex: to } : s));
-  const here = (s: Ship) => hexKey(s.hex) === hexKey(to);
+  const here = (s: Ship) => sameHex(s.hex, to);
   const count = ships.filter((s) => s.owner === me && here(s)).reduce((n, s) => n + s.troops, 0);
   const captains = ships.filter((s) => s.owner === me && here(s)).reduce((n, s) => n + (s.captains ?? 0), 0);
   if (count === 0 || !isIslandAt(game.map, to) || ships.some((s) => s.owner !== me && here(s))) return { ...now, ships, garrisons };
   ships = ships.map((s) => (s.owner === me && here(s) ? { ...s, troops: 0, captains: 0 } : s));
-  const held = garrisons.find((g) => hexKey(g.hex) === hexKey(to));
+  const held = garrisons.find((g) => sameHex(g.hex, to));
   const others = garrisons.filter((g) => g !== held);
   const claimed = (): Claim[] =>
-    now.claims.some((c) => c.owner === me && hexKey(c.hex) === hexKey(to))
+    now.claims.some((c) => c.owner === me && sameHex(c.hex, to))
       ? [...now.claims]
-      : [...now.claims.filter((c) => hexKey(c.hex) !== hexKey(to)), { owner: me, hex: to, spent: false }];
+      : [...now.claims.filter((c) => !sameHex(c.hex, to)), { owner: me, hex: to, spent: false }];
   if (!held || held.owner === me) {
     const led = captains + (held?.captains ?? 0);
     return { ...now, ships, claims: claimed(), garrisons: [...others, { owner: me, hex: to, count: count + (held?.count ?? 0), captains: led }] };
   }
   // A captain is worth about two troops in an assault; the Court on Atlantis holds its walls like two more.
-  const walls = game.map.tiles.find((t) => hexKey(t.hex) === hexKey(to))?.terrain === 'atlantis' ? 2 : 0;
+  const walls = terrainAt(game.map, to) === 'atlantis' ? 2 : 0;
   if (count + captains >= held.count + 2 + walls) {
     return { ...now, ships, claims: claimed(), garrisons: [...others, { owner: me, hex: to, count: Math.max(1, count - held.count), captains }] };
   }
@@ -220,9 +220,13 @@ const bestOf = <T>(items: readonly T[], score: (item: T) => number): T | undefin
 
 /** Cards that draw or give actions first, so the cards they bring can be played too; launching and sailing last. */
 const PLAY_ORDER: readonly CardKind[] = [
+  // Moored cards first: they keep paying, and count as allies for the rest of the year.
+  'beacon', 'cat', 'counting', 'shelf', 'figurehead', 'drums',
   'tide', 'chart', 'orders', 'parley', 'souls', 'tear', 'candle', 'hymnal', 'logbook', 'burn', 'index', 'wisp', 'lamplighters', 'bargain',
   'atlas', 'astrolabe', 'pearl', 'codex', 'annals', 'schematics', 'sunstone', 'elder', 'trident', 'harpoon', 'rivets',
   'levy', 'interest', 'sapphire', 'seal', 'ledger', 'charter', 'offering', 'blackmail', 'grapnel', 'sheathing', 'boarding', 'deed',
+  // Ally cards late, once their faction's other cards have had a chance to be played; the bell where it can stall a horror.
+  'lamplit', 'marginalia', 'collector', 'bosun', 'bell',
   'shipwright', 'gate', 'passage', 'current', 'breeze',
 ];
 const rank = (kind: CardKind) => {
@@ -267,12 +271,17 @@ function playCard(game: Game, me: PlayerId, card: Card, worth: (o: Outlook) => n
     if (effect.port) return -hexDistance(at, CENTER);
     if (effect.ship) return worth({ ...now, ships: [...game.ships, { id: game.nextShipId, owner: me, hex: at, troops: 0, plated: false }] });
     // A breakwater goes where the sea is closest to winning.
-    if (effect.wall) return game.deep.foundering.some((h) => hexKey(h) === hexKey(at)) ? 10 : -hexDistance(at, CENTER);
+    if (effect.wall) return includesHex(game.deep.foundering, at) ? 10 : -hexDistance(at, CENTER);
+    // A stun goes where it stops the most dice, best of all those about to come for its ships.
+    if (effect.stun) {
+      const here = game.ships.filter((s) => s.owner === DEEP && !s.stunned && s.horror !== 'sleeper' && hexKey(s.hex) === hexKey(at));
+      return here.reduce((n, s) => n + strength(game, s), 0);
+    }
     // A strike goes for the Sleeper, or else where it can sink the most.
     if (effect.smite) {
-      const here = game.ships.filter((s) => s.owner === DEEP && hexKey(s.hex) === hexKey(at));
+      const here = game.ships.filter((s) => s.owner === DEEP && sameHex(s.hex, at));
       if (here.some((s) => s.horror === 'sleeper' || (s.horror === 'galleon' && game.deep.awake))) return 100;
-      if (game.deep.awake && game.map.tiles.some((t) => t.terrain === 'atlantis' && hexKey(t.hex) === hexKey(at))) return 100;
+      if (game.deep.awake && terrainAt(game.map, at) === 'atlantis') return 100;
       const hp = here.map((s) => s.hp ?? HORRORS[s.horror ?? 'cultist'].hp).sort((a, b) => a - b);
       let left = effect.smite;
       let sunk = 0;
@@ -319,6 +328,9 @@ function chooseMarket(game: Game, me: PlayerId, luck: number): Action {
       ((info.effect?.doom ?? 0) > 0 ? -game.deep.doom / 2 : 0) +
       (info.effect?.curse ? -1 : 0) +
       (info.affinity === player.faction ? 1 : 0) +
+      // A moored card pays every year, and an ally card pays more in a deck of its own faction.
+      (info.keep ? 2 : 0) +
+      ((info.ally || info.allyEdge) && info.affinity === player.faction ? 1 : 0) +
       luck * 0.5
     );
   };
@@ -333,10 +345,10 @@ function chooseMarket(game: Game, me: PlayerId, luck: number): Action {
 /** Ports still standing on the outlook: one with another owner's ships on it and none of its owner's burns. */
 function standing(game: Game, ships: readonly Ship[], garrisons: readonly Garrison[]): Port[] {
   return game.ports.filter((port) => {
-    const here = ships.filter((s) => hexKey(s.hex) === hexKey(port.hex));
+    const here = ships.filter((s) => sameHex(s.hex, port.hex));
     if (here.some((s) => s.owner === port.owner) || !here.some((s) => s.owner !== port.owner)) return true;
     // The Drowned guard their shrine.
-    return port.owner === DEEP && garrisons.some((g) => g.owner === DEEP && hexKey(g.hex) === hexKey(port.hex));
+    return port.owner === DEEP && garrisons.some((g) => g.owner === DEEP && sameHex(g.hex, port.hex));
   });
 }
 
@@ -363,7 +375,7 @@ function rites(game: Game, board: Parameters<typeof singers>[0]): Hex[] {
 function value(game: Game, me: PlayerId, target: ObjectiveId | null, outlook: Outlook): number {
   // In a fight it is at least even in, it counts on winning; in one it is outmatched in, on losing.
   const odds = (hex: Hex) => {
-    const here = outlook.ships.filter((o) => hexKey(o.hex) === hexKey(hex));
+    const here = outlook.ships.filter((o) => sameHex(o.hex, hex));
     const ours = here.filter((o) => o.owner === me).reduce((n, o) => n + strength(game, o), 0);
     const theirs = here.filter((o) => o.owner !== me).reduce((n, o) => n + strength(game, o), 0);
     return { ours, theirs };
@@ -387,18 +399,18 @@ function value(game: Game, me: PlayerId, target: ObjectiveId | null, outlook: Ou
   const troops = mine.reduce((n, s) => n + s.troops, 0) + outlook.garrisons.filter((g) => g.owner === me).reduce((n, g) => n + g.count, 0);
   const ownPorts = ports.filter((p) => p.owner === me);
   const exposed = ownPorts.filter(
-    (p) => !mine.some((s) => hexKey(s.hex) === hexKey(p.hex)) && deep.some((s) => hexDistance(s.hex, p.hex) <= 2),
+    (p) => !mine.some((s) => sameHex(s.hex, p.hex)) && deep.some((s) => hexDistance(s.hex, p.hex) <= 2),
   ).length;
   const krakens = deep.filter((s) => s.horror === 'kraken' || s.horror === 'galleon');
   const hunted = mine.filter((s) => {
     if (isLoneSloop({ ships: mine }, s)) return false;
     if (!isWater(game.map, s.hex) && !krakens.some((k) => k.horror === 'galleon')) return false;
     const near = krakens.filter((k) => hexDistance(k.hex, s.hex) <= 1);
-    const ours = mine.filter((o) => hexKey(o.hex) === hexKey(s.hex)).reduce((n, o) => n + strength(game, o), 0);
+    const ours = mine.filter((o) => sameHex(o.hex, s.hex)).reduce((n, o) => n + strength(game, o), 0);
     return near.some((k) => strength(game, k) >= ours);
   }).length;
   const captains = mine.reduce((n, s) => n + (s.captains ?? 0), 0) + outlook.garrisons.filter((g) => g.owner === me).reduce((n, g) => n + (g.captains ?? 0), 0);
-  const sinking = islandsHeld(outlook, me).filter((h) => game.deep.foundering.some((f) => hexKey(f) === hexKey(h))).length;
+  const sinking = islandsHeld(outlook, me).filter((h) => includesHex(game.deep.foundering, h)).length;
   return (
     -WEIGHT.objective * (target ? distanceTo(game, me, target, mine, outlook) : 0) +
     WEIGHT.island * held +
@@ -430,7 +442,7 @@ function pursuit(game: Game, mine: readonly Ship[], ports: readonly Port[], boar
   if (sleeper) return 3 * mine.reduce((n, s) => n + hexDistance(s.hex, sleeper.hex), 0);
   // Atlantis has risen: every troop must get to the Maw, and taking it is everything.
   if (game.deep.awake && game.deep.foe === 'atlantis') {
-    if (garrisons.some((g) => g.owner !== DEEP && hexKey(g.hex) === hexKey(CENTER))) return -200;
+    if (garrisons.some((g) => g.owner !== DEEP && sameHex(g.hex, CENTER))) return -200;
     return 3 * mine.reduce((n, s) => n + hexDistance(s.hex, CENTER) * (s.troops > 0 ? 2 : 1), 0);
   }
   const quarry = [...ports.filter((p) => p.owner === DEEP).map((p) => p.hex), ...rites(game, board)];
@@ -476,7 +488,7 @@ function fights(game: Game, ships: readonly Ship[], me: PlayerId, ports: readonl
 function distanceTo(game: Game, me: PlayerId, target: ObjectiveId, fleet: readonly Ship[], outlook: Outlook): number {
   const { garrisons, claims, coins } = outlook;
   const toCenter = (hex: Hex) => hexDistance(hex, CENTER);
-  const island = (hex: Hex) => ISLANDS.has(game.map.tiles.find((t) => hexKey(t.hex) === hexKey(hex))?.terrain ?? 'sea');
+  const island = (hex: Hex) => isIslandAt(game.map, hex);
   const mine = garrisons.filter((g) => g.owner === me);
   if (fleet.length === 0) return game.map.radius * 2;
   switch (target) {
@@ -523,7 +535,7 @@ function distanceTo(game: Game, me: PlayerId, target: ObjectiveId, fleet: readon
     }
     case 'silence': {
       // Each singing Choir ship needs a ship of its own sent to sink it.
-      const choir = game.ships.filter((s) => s.horror === 'cultist' && SINGING_GROUNDS.has(game.map.tiles.find((t) => hexKey(t.hex) === hexKey(s.hex))?.terrain ?? 'sea'));
+      const choir = game.ships.filter((s) => s.horror === 'cultist' && SINGING_GROUNDS.has(terrainAt(game.map, s.hex) ?? 'sea'));
       if (choir.length === 0) return 0;
       return choir.length + Math.min(...fleet.flatMap((s) => choir.map((c) => hexDistance(s.hex, c.hex))));
     }
@@ -550,8 +562,8 @@ function distanceTo(game: Game, me: PlayerId, target: ObjectiveId, fleet: readon
 }
 
 /** Battle cards from best to worst, for attacking and for holding on. */
-const ATTACK: readonly CardKind[] = ['pact', 'crew', 'gunners', 'broadside', 'collectors', 'marque', 'ward', 'conduct'];
-const DEFENCE: readonly CardKind[] = ['ward', 'crew', 'pact', 'broadside', 'conduct', 'gunners', 'collectors', 'marque'];
+const ATTACK: readonly CardKind[] = ['pact', 'crew', 'chainshot', 'gunners', 'axes', 'broadside', 'grapeshot', 'collectors', 'marque', 'ward', 'conduct'];
+const DEFENCE: readonly CardKind[] = ['ward', 'crew', 'chainshot', 'pact', 'broadside', 'grapeshot', 'conduct', 'gunners', 'axes', 'collectors', 'marque'];
 
 /** Its best battle card, chosen without peeking at what the other sides pledged. */
 function choosePledge(game: Game, me: PlayerId): Action {
@@ -563,7 +575,7 @@ function choosePledge(game: Game, me: PlayerId): Action {
     ours = landing.owner === me ? landing.count : held.count;
     theirs = landing.owner === me ? held.count : landing.count;
   } else {
-    const here = game.ships.filter((s) => hexKey(s.hex) === hexKey(hex));
+    const here = game.ships.filter((s) => sameHex(s.hex, hex));
     ours = here.filter((s) => s.owner === me).reduce((n, s) => n + strength(game, s), 0);
     theirs = here.filter((s) => s.owner !== me).reduce((n, s) => n + strength(game, s), 0);
   }

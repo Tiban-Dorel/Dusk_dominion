@@ -26,6 +26,12 @@ export type CardKind =
   | 'harpoon' | 'elder' | 'bargain' | 'hymnal' | 'tear' | 'crew' | 'offering' | 'souls'
   // Rare: only a few are shuffled into each market
   | 'astrolabe' | 'atlas' | 'annals' | 'codex' | 'schematics' | 'pearl' | 'sunstone' | 'trident'
+  // Allies: stronger when another card of the same faction was played first this year
+  | 'lamplit' | 'collector' | 'marginalia' | 'bosun' | 'axes'
+  // Stuns: a horror or an enemy that loses its turn, or its first throw
+  | 'bell' | 'chainshot' | 'grapeshot'
+  // Moored: they stay in play once played, and keep working
+  | 'cat' | 'figurehead' | 'counting' | 'shelf' | 'drums' | 'beacon'
   // Only sold against one Great Old One
   | 'breakwater'
   // Only from an event, or as the price of cursed treasure
@@ -81,7 +87,35 @@ export interface TurnEffect {
   readonly curse?: number;
   /** Walls off an island the player holds: it stops foundering, and Tidecallers can never call the tide there. */
   readonly wall?: boolean;
+  /**
+   * Stuns every horror on the tile the card is played on, which must be on or next to one of your ships: until the year
+   * ends they do not move, and in their next battle they roll no dice in the first throw. The Sleeper never flinches.
+   */
+  readonly stun?: boolean;
 }
+
+/** What an ally bonus may add: only things that need no tile of their own. */
+export type AllyEffect = Pick<TurnEffect, 'coins' | 'mana' | 'tokens' | 'draw' | 'troopsInPort'>;
+
+/**
+ * What a moored card keeps doing, for as long as it stays in play. A player keeps at most `MOORINGS` of them; mooring
+ * another sends the oldest to the discard pile.
+ */
+export interface Ongoing {
+  /** Action tokens at the start of each year. */
+  readonly action?: number;
+  /** Cards drawn at the start of each year. */
+  readonly hand?: number;
+  /** Coins and mana gained at the start of each year. */
+  readonly yearCoins?: number;
+  readonly yearMana?: number;
+  /** Hits blocked in every battle the player fights. */
+  readonly shields?: number;
+  /** How much lower the player's troops ashore need to roll. */
+  readonly landSharpen?: number;
+}
+
+export const MOORINGS = 2;
 
 export interface CardInfo {
   readonly kind: CardKind;
@@ -101,6 +135,14 @@ export interface CardInfo {
   readonly foe?: OldOneId;
   readonly effect?: TurnEffect;
   readonly edge?: Partial<Edge>;
+  /**
+   * Ally bonus, as in Star Realms: added when the player has already played another card of the same faction this
+   * year, on a turn card to its effect and on a battle card to its edge.
+   */
+  readonly ally?: AllyEffect;
+  readonly allyEdge?: Partial<Edge>;
+  /** Moored, as an Ascension construct: once played the card stays in play, and does this for as long as it does. */
+  readonly keep?: Ongoing;
 }
 
 const card = (info: CardInfo) => info;
@@ -257,6 +299,54 @@ export const CARDS: Record<CardKind, CardInfo> = {
     text: 'The sea obeys whoever holds it, and the things in the sea remember. Play on a tile with horrors or the Drowned, on or next to one of your ships: they take four hits, the weakest first. Each horror sunk pays its bounty.',
     effect: { smite: 4 } }),
 
+  // Allies: each pays more on the heels of another card of its faction.
+  lamplit: card({ kind: 'lamplit', name: 'Lamplit Rigging', tag: 'Action; ally: a card', when: 'turn', cost: 3, affinity: 'lantern',
+    text: 'Lanterns hung from every yard, so the crew can work all night. Gain an action token for this year. Ally: if you played another Lantern card this year, draw a card too.',
+    effect: { tokens: 1 }, ally: { draw: 1 } }),
+  collector: card({ kind: 'collector', name: 'The Debt Collector', tag: '2 coins; ally: 2 more', when: 'turn', cost: 3, affinity: 'tithe',
+    text: 'He knocks once, and he never needs to knock twice. Gain two coins. Ally: if you played another Tithe card this year, gain two more.',
+    effect: { coins: 2 }, ally: { coins: 2 } }),
+  marginalia: card({ kind: 'marginalia', name: 'Marginalia', tag: 'Mana, card; ally: more', when: 'turn', cost: 3, affinity: 'archive',
+    text: 'Notes in a dead librarian’s hand, in the margins of a book about the sea. Gain a mana and draw a card. Ally: if you played another Archive card this year, gain another mana and draw another card.',
+    effect: { mana: 1, draw: 1 }, ally: { mana: 1, draw: 1 } }),
+  bosun: card({ kind: 'bosun', name: 'Brass Bosun', tag: '2 troops; ally: 2 coins', when: 'turn', cost: 3, affinity: 'leviathan',
+    text: 'A clockwork bosun with a whistle for a mouth, and nobody sleeps through it. Put two troops aboard your ships in port. Ally: if you played another Leviathan card this year, gain two coins as well.',
+    effect: { troopsInPort: 2 }, ally: { coins: 2 } }),
+  axes: card({ kind: 'axes', name: 'Boarding Axes', tag: 'Battle: 2 dice + ally', when: 'battle', cost: 4, affinity: 'leviathan',
+    text: 'Short, heavy, and sharpened on the anvil. Play when a battle starts. You roll two extra dice in the first throw. Ally: if you played a Leviathan card this year, your dice also hit one lower all battle long.',
+    edge: { extraDice: 2 }, allyEdge: { sharpen: 1 } }),
+
+  // Stuns: the enemy loses its move, or its first throw.
+  bell: card({ kind: 'bell', name: 'The Drowned Bell', tag: 'Stun horrors, a card', when: 'turn', cost: 4, affinity: 'archive',
+    text: 'A church bell from a village the sea took. When it rings, the things below remember they were once afraid. Play on a tile on or next to your ships: every horror there is stunned. Until the year ends it does not move, and in its next battle it rolls no dice in the first throw. Draw a card.',
+    effect: { stun: true, draw: 1 } }),
+  chainshot: card({ kind: 'chainshot', name: 'Chain Shot', tag: 'Battle: stun 2, +1 die', when: 'battle', cost: 4,
+    text: 'Two balls and a fathom of chain, to bring down masts and arms alike. Play when a battle starts. The two toughest enemies are stunned: they roll no dice in the first throw. You roll an extra die in the first throw.',
+    edge: { stun: 2, extraDice: 1 } }),
+  grapeshot: card({ kind: 'grapeshot', name: 'Grapeshot', tag: 'Battle: stun + ally', when: 'battle', cost: 3, affinity: 'tithe',
+    text: 'Nails, buttons and bent coins, fired point-blank. Play when a battle starts. The toughest enemy is stunned and rolls no dice in the first throw, and each hit you land on a horror pays a coin. Ally: if you played a Tithe card this year, you roll two extra dice in the first throw.',
+    edge: { stun: 1, plunder: 1 }, allyEdge: { extraDice: 2 } }),
+
+  // Moored: they stay in play and keep working, two at a time.
+  cat: card({ kind: 'cat', name: 'The Ship’s Cat', tag: 'Moored: +1 card a year', when: 'turn', cost: 5,
+    text: 'Black, one-eyed and older than the ship. While she is aboard, the crew dreams well. Moored: this card stays in play. Every year, you draw one more card.',
+    effect: {}, keep: { hand: 1 } }),
+  figurehead: card({ kind: 'figurehead', name: 'Brass Figurehead', tag: 'Moored: shield in battle', when: 'turn', cost: 5, affinity: 'leviathan',
+    text: 'A brass angel with her eyes shut, riveted to the bow. Moored: this card stays in play. In every battle you fight, the first hit against you is blocked.',
+    effect: {}, keep: { shields: 1 } }),
+  counting: card({ kind: 'counting', name: 'Counting House', tag: 'Moored: 2 coins a year', when: 'turn', cost: 5, affinity: 'tithe',
+    text: 'A clerk on every quay, and a ledger for every keel. Gain a coin now. Moored: this card stays in play. At the start of every year, gain two coins.',
+    effect: { coins: 1 }, keep: { yearCoins: 2 } }),
+  shelf: card({ kind: 'shelf', name: 'The Whispering Shelf', tag: 'Moored: mana a year', when: 'turn', cost: 4, affinity: 'archive',
+    text: 'The books on it talk among themselves at night, and you can learn a great deal by listening. Draw a card. Moored: this card stays in play. At the start of every year, gain a mana.',
+    effect: { draw: 1 }, keep: { yearMana: 1 } }),
+  drums: card({ kind: 'drums', name: 'Reef War Drums', tag: 'Moored: sharp troops', when: 'turn', cost: 4,
+    text: 'Shark skin over a giant clam, beaten on the beach before every landing. Moored: this card stays in play. Your troops ashore hit one lower.',
+    effect: {}, keep: { landSharpen: 1 } }),
+  beacon: card({ kind: 'beacon', name: 'Lighthouse Keeper', tag: 'Moored: +1 action', when: 'turn', cost: 7, rare: true, affinity: 'lantern',
+    text: 'She keeps the light burning on a rock nobody else can find, and every ship that sees it comes home. Moored: this card stays in play. Every year, you have one more action token.',
+    effect: {}, keep: { action: 1 } }),
+
   breakwater: card({ kind: 'breakwater', name: 'Breakwater', tag: 'Save an island', when: 'turn', cost: 3, foe: 'atlantis',
     text: 'Stone, timber and every pair of hands on the island, working through the spring tide. Play on an island you hold: it stops foundering, and the Tidecallers can never call the tide there.',
     effect: { wall: true } }),
@@ -268,6 +358,24 @@ export const CARDS: Record<CardKind, CardInfo> = {
 export interface Card {
   readonly id: number;
   readonly kind: CardKind;
+}
+
+/**
+ * Whether a card's ally bonus is on: another card of its faction was played this year, or is moored in play, as a
+ * base counts for allies in Star Realms.
+ */
+export function allied(player: { readonly played: readonly Card[]; readonly fixtures?: readonly Card[] }, kind: CardKind): boolean {
+  const { affinity } = CARDS[kind];
+  return !!affinity && [...player.played, ...(player.fixtures ?? [])].some((c) => CARDS[c.kind].affinity === affinity);
+}
+
+/** A turn card's effect, with its ally bonus added when it is on. */
+export function effectOf(player: { readonly played: readonly Card[]; readonly fixtures?: readonly Card[] }, kind: CardKind): TurnEffect {
+  const { effect = {}, ally } = CARDS[kind];
+  if (!ally || !allied(player, kind)) return effect;
+  const sum = { ...effect } as Record<string, number | boolean | string | undefined>;
+  for (const [key, n] of Object.entries(ally)) sum[key] = ((sum[key] as number | undefined) ?? 0) + (n ?? 0);
+  return sum as TurnEffect;
 }
 
 export const FACTION_CARD: Record<FactionId, CardKind> = { lantern: 'wisp', tithe: 'ledger', archive: 'logbook', leviathan: 'rivets' };

@@ -5,7 +5,9 @@ import type { Point } from './layout';
 export const num = (n: number): string => String(Math.round(n * 10) / 10 + 0);
 export const pt = (p: Point): string => `${num(p.x)} ${num(p.y)}`;
 
-export const polygon = (points: readonly Point[]): string => `M${points.map(pt).join('L')}Z`;
+/** An open path through the points. */
+export const polyline = (points: readonly Point[]): string => `M${points.map(pt).join('L')}`;
+export const polygon = (points: readonly Point[]): string => `${polyline(points)}Z`;
 
 /** Smooth closed curve through every point (Catmull-Rom as cubic Béziers). */
 export function smoothClosed(points: readonly Point[]): string {

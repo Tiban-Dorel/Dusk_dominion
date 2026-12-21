@@ -1,4 +1,3 @@
-import type { Rng } from '../../engine/rng';
 import type { Point } from '../layout';
 
 /**
@@ -15,8 +14,6 @@ export interface Shape {
   colors: readonly string[];
   /** Size of a glass shard or brush stroke; 0 keeps the shape in one piece. */
   grain: number;
-  /** Brush direction in radians; 0 is horizontal. */
-  dir?: number;
   /** 0 = fully lit, 1 = darkest. Defaults to light from the upper left. */
   shade?: (p: Point) => number;
 }
@@ -24,11 +21,10 @@ export interface Shape {
 // Shape builders.
 export const at = (x: number, y: number): Point => ({ x, y });
 
-export function oval(cx: number, cy: number, rx: number, ry: number, rng?: Rng, wobble = 0, n = 22): Point[] {
+export function oval(cx: number, cy: number, rx: number, ry: number, n = 22): Point[] {
   return Array.from({ length: n }, (_, i) => {
     const a = (i / n) * Math.PI * 2;
-    const k = 1 + (rng ? rng.range(-wobble, wobble) : 0);
-    return at(cx + Math.cos(a) * rx * k, cy + Math.sin(a) * ry * k);
+    return at(cx + Math.cos(a) * rx, cy + Math.sin(a) * ry);
   });
 }
 

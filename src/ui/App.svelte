@@ -1,19 +1,18 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { chooseAction } from '../engine/ai';
   import { FACTIONS, type FactionId } from '../engine/factions';
   import type { Battle } from '../engine/battle';
-  import { CARDS } from '../engine/cards';
+  import { allied, CARDS } from '../engine/cards';
   import {
     applyAction, buildCost, buildProblem, buildSites, cardPicks, cardProblem, cardRoutes, cardTargets, holdOfShip, isTech,
     loadProblem, musters, footing, funds, garrisonAt, holderOf, islandWorth, newGame, payment, paymentProblem, portsOf, priceOf, readyIslands,
     roomAt, routes, stats, captainsLeft, techCost, techLock, toAct, troopRoom, DEEP, WIN_POINTS, type Currency,
     type Action, type Card, type Game, type Load, type Player, type PlayerId, type Ship, type YearEnd,
   } from '../engine/game';
-  import { hexKey, type Hex } from '../engine/hex';
-  import { ISLANDS, TERRAIN_NAMES, type Tile } from '../engine/map';
+  import { hexKey, includesHex, sameHex, uniqueHexes, type Hex } from '../engine/hex';
+  import { ISLANDS, TERRAIN_NAMES, terrainAt, tileAt, type Tile } from '../engine/map';
   import { DOOM_MAX, DROWNED, HORRORS, OLD_ONES, dreadsOf, type Dread, type HorrorKind, type OldOneId } from '../engine/deep';
-  import { CAPTAIN_COST, HULL_IDS, HULLS, fleetSize, fleetWords, type Fleet, type HullId } from '../engine/hulls';
+  import { CAPTAIN_COST, HULL_IDS, HULLS, fleetSize, fleetWords, hullOf, type Fleet, type HullId } from '../engine/hulls';
   import { knowsHull, reachOf, shipCost } from '../engine/stats';
   import { OBJECTIVES } from '../engine/objectives';
   import { TECHS } from '../engine/tech';
@@ -37,6 +36,7 @@
   import FactionSheet from './FactionSheet.svelte';
   import { attach, burst, buzz, centerOf, fly } from './fx';
   import Hand from './Hand.svelte';
+  import Moorings from './Moorings.svelte';
   import MapView from './MapView.svelte';
   import Objectives from './Objectives.svelte';
   import Market from './Market.svelte';
@@ -61,14 +61,10 @@
   let game = $state.raw(newGame(seed, 'lantern'));
   /** The player at this screen. */
   const ME: PlayerId = 0;
-  /** Long enough to watch each ship arrive before the next one leaves. */
-  const AI_DELAY = 1100;
   /** The Deep moves all its horrors at once, so it waits a little longer to let them be seen. */
   const DEEP_DELAY = 1000;
   /** Choosing a battle card is quicker than sailing. */
   const PLEDGE_DELAY = 600;
-  /** Cards and purchases come quickly, one after another. */
-  const CARD_DELAY = 650;
   /** How long ships take to sail between tiles; matches ShipSprite. */
   const SAIL_MS = 800;
   /** The pause before the dice, once the battle's opening has been seen. */
@@ -76,15 +72,38 @@
   /** The opening of a battle: the camera closes in and the word 'Battle!' hangs in the air. */
   const BATTLE_INTRO_MS = 1500;
 
+  /** What the screen says about each Old One: as it stirs awake, once risen, when it is near, and in the rules. */
+  const FOE_LINES: Record<OldOneId, { stirs: string; risen: string; near: string; doom: string; end: string }> = {
+    ommoth: {
+      stirs: 'Ommoth stirs on the Maw…',
+      risen: 'Ommoth has risen. Sink it before the year is out!',
+      near: 'The Sleeper is close to waking',
+      doom: 'Every year the Sleeper’s doom rises; burn the Choir’s shrines and stop its rites to slow it.',
+      end: 'it wakes, and you have one year to sink it.',
+    },
+    armada: {
+      stirs: 'The dead fleet hunts…',
+      risen: 'The dead fleet sails. Sink the Widow’s Wake before the year is out!',
+      near: 'The muster roll is nearly full',
+      doom: 'Every year the Armada’s doom rises; burn its graveyards, keep its ghost ships off the wrecks and sink the Widow’s Wake to slow it, and lose no ships.',
+      end: 'the dead fleet musters, and you have one year to sink the Widow’s Wake.',
+    },
+    atlantis: {
+      stirs: 'The Sunken Court stirs on its walls…',
+      risen: 'Atlantis has risen. Take it before the year is out!',
+      near: 'Atlantis is close to rising',
+      doom: 'Every year the sea rises, and doom with it; burn the coral spires and keep troops on your islands to slow it.',
+      end: 'Atlantis rises at the Maw, and you have one year to take it with your troops.',
+    },
+  };
+
   const me = $derived(game.players[ME]!);
-  const active = $derived(game.players[game.active]!);
   /** Whoever the game waits for: usually the player, but the Deep stirs between their turns. */
   const deepActs = $derived(toAct(game) === DEEP);
   const myStats = $derived(stats(me));
   const nameOf = (player: Player) => FACTIONS[player.faction].name;
   /** The Deep's pieces are drawn by MapView as horrors; this is only asked about the player's own. */
   const factionOf = (player: PlayerId) => (game.players[player] ?? me).faction;
-  const sameHex = (a: Hex, b: Hex) => hexKey(a) === hexKey(b);
 
   /** A fight still being shown. The game has moved on, but the screen waits for it. */
   let battle = $state.raw<Battle | null>(null);
@@ -106,24 +125,16 @@
   /** Something on screen the game waits for the player to see. */
   const busy = $derived(battle !== null || report !== null || passages.length > 0);
   const over = $derived(game.result !== null && !busy);
-  const myTurn = $derived(game.active === ME && game.phase === 'sail' && !game.result && !game.standoff && !busy);
-  const shopping = $derived(game.phase === 'market' && game.active === ME && !game.result && !busy);
-  /** The rival's latest purchase, told in the market. */
-  let marketNews = $state('');
+  const myTurn = $derived(game.phase === 'sail' && !game.result && !game.standoff && !busy);
+  const shopping = $derived(game.phase === 'market' && !game.result && !busy);
   const pledging = $derived(game.standoff !== null && toAct(game) === ME && !busy && introDone);
 
   $effect(() => history.replaceState(null, '', `?seed=${game.map.seed}`));
 
   $effect(() => {
     if (!started || game.result || busy) return;
-    if (deepActs) {
-      const timer = setTimeout(() => dispatch({ type: 'deep' }), game.standoff ? PLEDGE_DELAY : DEEP_DELAY);
-      return () => clearTimeout(timer);
-    }
-    if (game.players[toAct(game)]?.controller !== 'ai') return;
-    const action = chooseAction(game);
-    const quick = ['card', 'buy', 'done'].includes(action.type);
-    const timer = setTimeout(() => dispatch(action), game.standoff ? PLEDGE_DELAY : quick ? CARD_DELAY : AI_DELAY);
+    if (!deepActs) return;
+    const timer = setTimeout(() => dispatch({ type: 'deep' }), game.standoff ? PLEDGE_DELAY : DEEP_DELAY);
     return () => clearTimeout(timer);
   });
 
@@ -136,9 +147,6 @@
 
   type Panel = 'menu' | 'objectives' | 'faction' | 'tech' | 'beast';
   let panel = $state<Panel | null>(null);
-  /** Whose faction sheet the 'faction' panel shows. */
-  let sheetOf = $state<PlayerId>(ME);
-  const sheetPlayer = $derived(game.players[sheetOf]!);
   /** What the bestiary shows, when a piece of the Deep was tapped. */
   let beast = $state.raw<Beast | null>(null);
   /** The card the hand viewer opened on, or null while it is closed. */
@@ -164,9 +172,9 @@
     readonly canBuild: boolean;
     readonly card?: Card;
   } | null>(null);
-  /** Set when a card needs a card chosen: from the discard pile, or one to burn. */
   /** The port the player is building at, while they choose what to build and how to pay. */
   let building = $state.raw<Hex | null>(null);
+  /** Set when a card needs a card chosen: from the discard pile, or one to burn. */
   let chooser = $state.raw<{ readonly card: Card } | null>(null);
   let notice = $state('');
   /** True when the notice says why something cannot be done. */
@@ -180,12 +188,12 @@
   /** False while the map is still being painted, behind its loading wheel. */
   let mapReady = $state(false);
 
-  const isMyPort = (hex: Hex) => portsOf(game, ME).some((p) => sameHex(p, hex));
+  const isMyPort = (hex: Hex) => includesHex(portsOf(game, ME), hex);
   /** The player's islands not yet spent this year, for paying with. */
   const myIsles = $derived<Isle[]>(
     readyIslands(game, ME).map((hex) => ({
       key: hexKey(hex),
-      name: tileName(game.map.tiles.find((t) => sameHex(t.hex, hex))!),
+      name: tileName(tileAt(game.map, hex)!),
       ...islandWorth(game, ME, hex),
     })),
   );
@@ -215,11 +223,11 @@
     if (!tool) return [];
     if (tool.kind === 'card') return cardSpots ?? [];
     const hexes = [...reachable.map((r) => r.to), ...toolSites];
-    return [...new Map(hexes.map((h) => [hexKey(h), h])).values()];
+    return uniqueHexes(hexes);
   });
   const buildHere = $derived.by(() => {
     const from = fromOf(tool);
-    return from !== null && sites.some((h) => sameHex(h, from));
+    return from !== null && includesHex(sites, from);
   });
 
   const toolHint = (tool: Tool): string => {
@@ -235,28 +243,22 @@
   };
 
   const status = $derived(
-    tension && !battle && !game.standoff
+    battle || (tension && !game.standoff)
       ? 'Battle!'
-      : battle
-        ? 'Battle!'
         : game.phase === 'market' && !game.result
-          ? game.active === ME
-            ? 'The market is open'
-            : `${nameOf(active)} is at the market`
+          ? 'The market is open'
           : game.standoff
             ? toAct(game) === ME
               ? 'Battle! Choose a card'
               : 'Battle! The Deep is coming'
             : deepActs
-              ? game.deep.awake ? 'Ommoth stirs on the Maw…' : 'The Deep stirs…'
+              ? game.deep.awake ? FOE_LINES[game.deep.foe].stirs : 'The Deep stirs…'
             : notice ||
               (tool
                 ? toolHint(tool)
                 : selected
                   ? tileInfo(selected)
-                  : game.active === ME
-                    ? 'Your turn: tap a ship'
-                    : `${nameOf(active)} is sailing…`),
+                  : 'Your turn: tap a ship'),
   );
   const warnShown = $derived(warning && status === notice);
 
@@ -264,7 +266,7 @@
     const port = game.ports.find((p) => sameHex(p.hex, tile.hex));
     if (!port) return TERRAIN_NAMES[tile.terrain];
     if (port.owner === DEEP) return OLD_ONES[game.deep.foe].shrine.name;
-    return port.owner === ME ? 'Your port' : `Port of ${nameOf(game.players[port.owner]!)}`;
+    return 'Your port';
   }
 
   /** A tile's name, and what it is worth, for a tap on the map. */
@@ -282,7 +284,6 @@
     const worth = `${coin} coin, ${mana} mana${tile.relic ? `, a relic of ${FACTIONS[tile.relic].name}` : ''}`;
     if (holder === null) return `${name} (${worth}): sail troops here to claim it`;
     if (holder === DEEP) return `${name} (${worth}): the Deep holds it${held}`;
-    if (holder !== ME) return `${name} (${worth}): ${nameOf(game.players[holder]!)} holds it${held}`;
     const spent = game.claims.some((c) => c.owner === ME && c.spent && sameHex(c.hex, tile.hex));
     return `${name} (${worth}): yours, ${spent ? 'spent until next year' : 'ready to spend'}${held || ', unguarded'}`;
   }
@@ -343,8 +344,8 @@
     const left = DOOM_MAX - game.deep.doom;
     untrack(() =>
       game.deep.awake
-        ? cry(`The Last Dusk`, 'Ommoth has risen. Sink it before the year is out!', 'red')
-        : cry(`Year ${year}`, left <= 3 ? `The Sleeper is close to waking: doom ${game.deep.doom} of ${DOOM_MAX}` : 'Your turn: tap a ship to sail'),
+        ? cry(`The Last Dusk`, FOE_LINES[game.deep.foe].risen, 'red')
+        : cry(`Year ${year}`, left <= 3 ? `${FOE_LINES[game.deep.foe].near}: doom ${game.deep.doom} of ${DOOM_MAX}` : 'Your turn: tap a ship to sail'),
     );
   });
 
@@ -354,17 +355,13 @@
     battle = game.battle;
     report = game.yearEnd;
     const news = describeChanges(before, action);
-    if (game.phase === 'sail') marketNews = '';
     if (action.type === 'deep') {
       if (news) notice = news;
       warning = false;
-    } else if (before.active === ME && action.type !== 'pledge') {
+    } else if (action.type !== 'pledge') {
       tool = null;
       picker = null;
       selected = null;
-      notice = news;
-      warning = false;
-    } else if (news) {
       notice = news;
       warning = false;
     }
@@ -376,7 +373,6 @@
 
   /** Splashes, sparks and coins for what an action did. */
   function celebrate(before: Game, action: Action) {
-    const mine = before.active === ME;
     const coinsBefore = before.players[ME]!.coins;
     const gained = me.coins - coinsBefore;
     switch (action.type) {
@@ -388,7 +384,7 @@
         if (to) later(SAIL_MS - 80, () => burst(view.shipPoint(to), from && !sameHex(from, to) ? 'splash' : 'spark', 0.8 + ids.length * 0.25));
         if (gained > 0 && to) later(SAIL_MS, () => fly(view.screenOf(to), purse(), gained));
         if (gained < 0) later(SAIL_MS, () => fly(purse(), emblemOf(DEEP), -gained));
-        if (mine) buzz(10);
+        buzz(10);
         break;
       }
       case 'build':
@@ -396,17 +392,15 @@
           burst(view.shipPoint(action.at), 'spark', 1.2);
           burst(view.shipPoint(action.at), 'splash', 0.6);
         });
-        if (mine) buzz(15);
+        buzz(15);
         break;
       case 'card': {
         const at = action.at ? view.screenOf(action.at) : null;
-        if (mine) {
-          const card = before.players[ME]!.hand.find((c) => c.id === action.cardId)!;
-          cast = { id: card.id, card };
-          later(380, () => burst(at ?? middle(), 'spark', 1.3));
-          if (gained > 0) later(450, () => fly(at ?? middle(), purse(), gained));
-          buzz(12);
-        }
+        const card = before.players[ME]!.hand.find((c) => c.id === action.cardId)!;
+        cast = { id: card.id, card };
+        later(380, () => burst(at ?? middle(), 'spark', 1.3));
+        if (gained > 0) later(450, () => fly(at ?? middle(), purse(), gained));
+        buzz(12);
         break;
       }
       case 'deep': {
@@ -438,7 +432,7 @@
     later(wait, () => {
       if (!tension) return;
       tension = { hex, camera: view.focus(hex) };
-      cry('Battle!', tileName(game.map.tiles.find((t) => sameHex(t.hex, hex))!), 'red');
+      cry('Battle!', tileName(tileAt(game.map, hex)!), 'red');
       buzz([40, 60, 40]);
       later(500, () => burst(view.screenOf(hex), 'ember', 1.2));
       later(BATTLE_INTRO_MS, () => (introDone = true));
@@ -499,9 +493,7 @@
 
   /** What just happened that the player should hear about. The year's end has a report of its own. */
   function describeChanges(before: Game, action: Action): string {
-    const by = before.players[before.active]!;
-    const mine = by.id === ME;
-    const name = nameOf(by);
+    const by = before.players[ME]!;
     const coinsOf = (g: Game, id: PlayerId) => g.players[id]!.coins;
     switch (action.type) {
       case 'build': {
@@ -511,13 +503,12 @@
           action.troops > 0 && (action.troops === 1 ? 'a troop' : `${action.troops} troops`),
           captains > 0 && (captains === 1 ? 'a captain' : `${captains} captains`),
         ].filter(Boolean).join(' and ');
-        return mine ? `In port: ${what}.` : `${name} built ${what}.`;
+        return `In port: ${what}.`;
       }
       case 'move':
-        return mine ? ashoreNews(before, action.to) : '';
+        return ashoreNews(before, action.to);
       case 'card': {
         const info = CARDS[by.hand.find((c) => c.id === action.cardId)!.kind];
-        if (!mine) return `${name} played ${info.name}.`;
         const gained = coinsOf(game, ME) - coinsOf(before, ME);
         const drawn = game.players[ME]!.hand.length - (before.players[ME]!.hand.length - 1);
         const parts = [
@@ -526,20 +517,19 @@
           info.effect?.tokens && '+1 action token',
           info.effect?.port && 'a new port',
           info.effect?.ship && 'a new ship',
+          info.effect?.stun && 'horrors stunned',
+          info.keep && 'moored in play',
+          info.ally && allied(by, info.kind) && 'ally bonus',
         ].filter(Boolean);
         const ashore = action.at ? ashoreNews(before, action.at) : '';
         return `${info.name}: ${parts.join(', ') || 'played'}.${ashore ? ` ${ashore}` : ''}`;
       }
       case 'learn':
-        return mine ? `You learn ${TECHS[action.techId].name}: ${TECHS[action.techId].text}` : `${name} learned ${TECHS[action.techId].name}.`;
+        return `You learn ${TECHS[action.techId].name}: ${TECHS[action.techId].text}`;
       case 'buy': {
         const info = CARDS[before.market.find((c): c is Card => c.id === action.cardId && !isTech(c))!.kind];
-        return mine ? `You bought ${info.name}.` : `${name} bought ${info.name}.`;
+        return `You bought ${info.name}.`;
       }
-      case 'done':
-        return mine ? '' : `${name} is done buying.`;
-      case 'pass':
-        return mine ? '' : `${name} is done for this year.`;
       case 'deep':
         return deepNews(before);
       default:
@@ -551,11 +541,14 @@
 
   /** What the player's troops did where their ships came in: stormed a beach, claimed an island, or went ashore. */
   function ashoreNews(before: Game, at: Hex): string {
-    const tile = game.map.tiles.find((t) => sameHex(t.hex, at));
+    const tile = tileAt(game.map, at);
     if (!tile || !ISLANDS.has(tile.terrain)) return '';
     const landing = game.standoff?.landing ?? (game.battle?.kind === 'land' ? game.battle : null);
     if (landing) return 'Your troops storm the beach!';
-    const ashore = (g: Game) => (garrisonAt(g, at)?.owner === ME ? garrisonAt(g, at)!.count : 0);
+    const ashore = (g: Game) => {
+      const garrison = garrisonAt(g, at);
+      return garrison?.owner === ME ? garrison.count : 0;
+    };
     if (ashore(game) <= ashore(before)) return '';
     const island = TERRAIN_NAMES[tile.terrain].toLowerCase();
     const worth = islandWorth(game, ME, at);
@@ -608,10 +601,7 @@
     }, 3800);
   }
 
-  function showSheet(player: PlayerId) {
-    sheetOf = player;
-    panel = 'faction';
-  }
+  const showSheet = () => (panel = 'faction');
 
   function showBeast(next: Beast) {
     beast = next;
@@ -639,7 +629,7 @@
       warn(cardProblem(game, next.card.id)!);
     } else {
       tool = next;
-      if (from) selected = game.map.tiles.find((t) => sameHex(t.hex, from)) ?? null;
+      if (from) selected = tileAt(game.map, from) ?? null;
     }
     return tool !== null;
   }
@@ -663,7 +653,7 @@
     warning = false;
     if (me.tokens.action === 0) {
       warn(NO_TOKENS);
-    } else if (ships === 0 && !sites.some((h) => sameHex(h, tile.hex))) {
+    } else if (ships === 0 && !includesHex(sites, tile.hex)) {
       warn(roomAt(game, tile.hex) > 0 ? TOO_POOR : PORT_FULL);
     } else {
       tool = { kind: 'move', from: tile.hex };
@@ -678,7 +668,7 @@
     if (tool.kind === 'card') {
       const card = tool.card;
       if (!cardSpots) return playChosen(card);
-      if (!cardSpots.some((h) => sameHex(h, tile.hex))) return warn(`${CARDS[card.kind].name} must go on a glowing tile.`);
+      if (!includesHex(cardSpots, tile.hex)) return warn(`${CARDS[card.kind].name} must go on a glowing tile.`);
       if (!CARDS[card.kind].effect?.sail) return dispatch({ type: 'card', cardId: card.id, at: tile.hex });
       // A card that sails a ship: ask which, unless only one can go.
       const able = cardRoutes(game, ME, card).filter((r) => sameHex(r.to, tile.hex)).map((r) => r.shipId);
@@ -690,7 +680,7 @@
     const to = tile.hex;
     const shipIds = reachable.filter((r) => sameHex(r.to, to)).map((r) => r.shipId);
     if (shipId !== null && shipIds.includes(shipId)) return sail(kind, shipIds, to, [shipId]);
-    const build = shipId === null && kind === 'move' && toolSites.some((h) => sameHex(h, to));
+    const build = shipId === null && kind === 'move' && includesHex(toolSites, to);
 
     // Ships on one tile are alike: as many as may go are chosen at first. From several tiles, the player chooses.
     const max = roomAt(game, to);
@@ -701,7 +691,7 @@
     else if (shipIds.length > 0) {
       picker = { kind, to, shipIds, preset, canBuild: build };
       tool = null;
-    } else warn(whyNot(kind, to));
+    } else warn(whyNot(to));
   }
 
   /** Opens the build dialog for a port. */
@@ -757,15 +747,20 @@
     dispatch(cardId === null ? { type: 'card', cardId: choice.card.id } : { type: 'card', cardId: choice.card.id, pickId: cardId });
   }
 
-  function whyNot(kind: 'move', to: Hex): string {
-    if (kind === 'move' && isMyPort(to) && roomAt(game, to) > 0 && !sites.some((h) => sameHex(h, to))) return TOO_POOR;
+  /** Why the ships in hand cannot sail to `to`. */
+  function whyNot(to: Hex): string {
+    if (isMyPort(to) && roomAt(game, to) > 0 && !includesHex(sites, to)) return TOO_POOR;
     if (roomAt(game, to) <= 0) return isMyPort(to) ? PORT_FULL : `Only ${me.tokens.fleet} ships fit on one tile.`;
-    if (kind === 'move') {
-      const [slow, fast] = [reachOf(myStats, 'brigantine'), reachOf(myStats, 'clipper')];
-      const tiles = (n: number) => (n === 1 ? 'one tile' : `${n} tiles`);
-      return `Too far. A fleet sails as far as its slowest ship: ${tiles(slow)}, or ${tiles(fast)} for clippers alone.`;
-    }
-    return 'Your ships cannot sail there.';
+    // How far each kind of ship the player has can go in one move, the slowest first.
+    const owned = HULL_IDS.filter((id) => game.ships.some((s) => s.owner === ME && hullOf(s) === id));
+    const reaches = [...new Set(owned.map((id) => reachOf(myStats, id)))].sort((a, b) => a - b);
+    const tiles = (n: number) => (n === 1 ? 'one tile' : `${n} tiles`);
+    if (reaches.length <= 1) return `Too far. Your ships sail ${tiles(reaches[0] ?? reachOf(myStats, 'brigantine'))} a move.`;
+    const names = (reach: number) => {
+      const plurals = owned.filter((id) => reachOf(myStats, id) === reach).map((id) => HULLS[id].plural.toLowerCase());
+      return plurals.length === 1 ? plurals[0] : `${plurals.slice(0, -1).join(', ')} and ${plurals.at(-1)}`;
+    };
+    return `Too far. A fleet sails as far as its slowest ship: ${reaches.map((r) => `${tiles(r)} for ${names(r)}`).join(', ')}.`;
   }
 
   function tapTile(tile: Tile | null, ship: Ship | null) {
@@ -867,7 +862,7 @@
     const isTarget = tool?.kind === 'card' || targets.some((t) => sameHex(t, tile.hex));
     if (shipId !== null && !isTarget && fromOf(tool)) {
       // A ship dropped where it cannot go slips back; the glowing tiles stay lit to show where it can.
-      warn(whyNot('move', tile.hex));
+      warn(whyNot(tile.hex));
       return;
     }
     useOn(tile, shipId);
@@ -1097,6 +1092,9 @@
     </div>
   {/if}
 
+  {#if (me.fixtures ?? []).length > 0}
+    <Moorings cards={me.fixtures ?? []} />
+  {/if}
   {#if me.hand.length > 0}
     <Hand
       cards={me.hand}
@@ -1120,7 +1118,7 @@
       armed={tool && tool.kind !== 'card' && !tool.from ? tool.kind : null}
       ready={myTurn}
       {hasMoves}
-      onfaction={() => showSheet(ME)}
+      onfaction={showSheet}
       ontokendown={(kind, e) => startDrag(e, { kind })}
       ontokenclick={(kind, e) => clickTool(e, { kind })}
       onpass={() => dispatch({ type: 'pass' })}
@@ -1175,24 +1173,24 @@
   <div class="menu-items">
     <button onclick={() => (panel = null)}>Continue</button>
     <button onclick={() => (panel = 'objectives')}>The wards</button>
-    <button onclick={() => showSheet(ME)}>Faction sheet</button>
+    <button onclick={showSheet}>Faction sheet</button>
     <button onclick={() => (panel = 'tech')}>Technologies</button>
     <button onclick={startNewGame}>New game</button>
   </div>
   <p class="how">
     Tap one of your ships, then a glowing tile, to sail. Sail troops to islands to claim them, and they go ashore by
     themselves; ships leaving an island ask whether its troops come along. Once a year each island can be
-    spent for its coins, to build ships and troops in port, or for its mana, to buy cards and technologies. Play cards from your hand. Meet the wards to seal them: <span class="num">{WIN_POINTS}</span> sealed wins. Every year the
-    Sleeper's doom rises; burn the Choir's shrines and stop its rites to slow it. At <span class="num">{DOOM_MAX}</span>
-    it wakes, and you have one year to sink it. Tap a horror to learn what it does.
+    spent for its coins, to build ships and troops in port, or for its mana, to buy cards and technologies. Play cards from your hand. Meet the wards to seal them: <span class="num">{WIN_POINTS}</span> sealed wins.
+    {FOE_LINES[game.deep.foe].doom} At <span class="num">{DOOM_MAX}</span>
+    {FOE_LINES[game.deep.foe].end} Tap a horror to learn what it does.
   </p>
 </Dialog>
 
-<Dialog open={panel === 'faction'} label={nameOf(sheetPlayer)} onclose={() => closePanel('faction')}>
+<Dialog open={panel === 'faction'} label={nameOf(me)} onclose={() => closePanel('faction')}>
   <FactionSheet
-    player={sheetPlayer}
-    shipCount={game.ships.filter((s) => s.owner === sheetOf).length}
-    troops={game.ships.filter((s) => s.owner === sheetOf).reduce((n, s) => n + s.troops, 0) + game.garrisons.filter((g) => g.owner === sheetOf).reduce((n, g) => n + g.count, 0)}
+    player={me}
+    shipCount={game.ships.filter((s) => s.owner === ME).length}
+    troops={game.ships.filter((s) => s.owner === ME).reduce((n, s) => n + s.troops, 0) + game.garrisons.filter((g) => g.owner === ME).reduce((n, g) => n + g.count, 0)}
   />
 </Dialog>
 
@@ -1261,7 +1259,7 @@
       faction={me.faction}
       ships={game.ships.filter((s) => choice.shipIds.includes(s.id))}
       to={choice.to}
-      placeName={(hex) => tileName(game.map.tiles.find((t) => sameHex(t.hex, hex))!)}
+      placeName={(hex) => tileName(tileAt(game.map, hex)!)}
       max={choice.kind === 'move' ? roomAt(game, choice.to) : 1}
       preset={choice.preset}
       canBuild={choice.canBuild}
@@ -1283,7 +1281,7 @@
     {@const count = (id: PlayerId) => (landing ? (id === landing.owner ? landing.count : held?.owner === id ? held.count : 0) : here.filter((s) => s.owner === id).length)}
     <Pledge
       cards={me.hand.filter((c) => CARDS[c.kind].when === 'battle')}
-      place={tileName(game.map.tiles.find((t) => sameHex(t.hex, hex))!)}
+      place={tileName(tileAt(game.map, hex)!)}
       rival={foeName(hex, landing !== null)}
       mine={count(ME)}
       theirs={sides.filter((id) => id !== ME).reduce((n, id) => n + count(id), 0)}
@@ -1311,7 +1309,7 @@
     {@const at = building}
     <BuildDialog
       faction={me.faction}
-      place={tileName(game.map.tiles.find((t) => sameHex(t.hex, at))!).toLowerCase()}
+      place={tileName(tileAt(game.map, at)!).toLowerCase()}
       maxShips={Math.max(0, roomAt(game, at))}
       hulls={hullOffer}
       troopRoom={(ships) => troopRoom(game, at, ships)}
@@ -1340,7 +1338,6 @@
     techPrice={(id) => techCost(me, id)}
     suggest={(cost) => suggest(cost, 'mana')}
     problem={(cost, keys) => paymentProblem(game, ME, hexesOf(keys), cost, 'mana')}
-    news={marketNews}
     onbuy={(cardId, keys) => dispatch({ type: 'buy', cardId, exhaust: hexesOf(keys) })}
     onlearn={(techId, keys) => dispatch({ type: 'learn', techId, exhaust: hexesOf(keys) })}
     ondone={() => dispatch({ type: 'done' })}
@@ -1355,7 +1352,7 @@
       battle={fight}
       players={game.players}
       me={ME}
-      court={fight.kind === 'land' && game.map.tiles.some((t) => t.terrain === 'atlantis' && sameHex(t.hex, fight.hex))}
+      court={fight.kind === 'land' && terrainAt(game.map, fight.hex) === 'atlantis'}
       ondone={endBattle}
     />
   {/if}
