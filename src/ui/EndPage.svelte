@@ -21,18 +21,18 @@
   const BOUND: Record<OldOneId, { title: string; text: string; lost: string }> = {
     ommoth: {
       title: 'The Sleeper is bound',
-      text: 'The fifth ward is sealed, and Ommoth settles back into the mud under the Maw to sleep out another age. The Gloaming Choir will have to wait a long while for their god.',
-      lost: 'Your last port is burnt and your last ship gone to the bottom. Nobody is left to stand against the Choir, and the Sleeper may wake whenever it pleases.',
+      text: 'The fifth ward is sealed, and Ommoth settles back under the Maw to sleep out another age.',
+      lost: 'Your last port is burnt and your last ship sunk. Nobody is left to stop the Choir, and the Sleeper wakes.',
     },
     armada: {
       title: 'The roll is closed',
-      text: 'The fifth ward is sealed, and the wind goes out of the Widow’s sails. Her crew leave the braces one by one and lie down on the deck, and the dead go back to sleep where the sea put them.',
-      lost: 'Your last port is burnt and your last ship gone to the bottom. Your people’s names go down on the Widow’s muster roll, and she sails on with a fuller crew.',
+      text: 'The fifth ward is sealed, and the wind goes out of the Widow’s sails. Her dead lie down where the sea put them.',
+      lost: 'Your last port is burnt and your last ship sunk. Your crews’ names go on the Widow’s muster roll.',
     },
     atlantis: {
       title: 'The Court sleeps',
-      text: 'The fifth ward is sealed, and the tide that has risen for a hundred years turns at last. The Sunken Court goes still under the Maw, and what islands are left stay above water.',
-      lost: 'Your last port is under the sea and your last ship gone to the bottom. Nobody is left to stand against the tide, and the islands go down one after another.',
+      text: 'The fifth ward is sealed, and the tide turns at last. The islands that are left stay above water.',
+      lost: 'Your last port is under the sea and your last ship sunk. Nobody is left to hold back the tide.',
     },
   };
   const title = $derived(

@@ -2200,7 +2200,7 @@ function fulfil(game: Game, omen: OmenId): [Game, string] {
       return [discardNew(game, hero.id, ['cursed']), `${CARDS.cursed.name} goes into your discard pile.`];
     }
     case 'calm':
-      return [game, 'Nothing comes of it, and the old hands like it no better for that.'];
+      return [game, 'Nothing comes of it this year.'];
     case 'sails':
       return [game, 'The Widow’s Wake sails once more next year.'];
     case 'mutiny': {
