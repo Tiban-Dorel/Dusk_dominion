@@ -2,6 +2,7 @@ import { CARDS, type Card, type CardKind } from '../engine/cards';
 import type { FactionId } from '../engine/factions';
 import { LEVEL_NAMES, TECHS, type TechId } from '../engine/tech';
 import { FACTION_ART, FACTION_COLOR } from './factions';
+import { num } from './shapes';
 
 /**
  * Cards drawn as tarot cards: a parchment card with a gold double border, what
@@ -420,6 +421,85 @@ function mix(a: string, b: string, t: number): string {
 /** The paper a card is printed on: tinted with the colour of the faction it suits, so the whole card says whose it is. */
 const paperOf = (faction: FactionId | undefined): string => (faction ? mix(PAPER, FACTION_COLOR[faction], 0.5) : PAPER);
 
+/** The black of the woodcut figures down the sides of a faction's cards. */
+const SOOT = '#16121c';
+/** Middle of the strip between the frame and the arch, where a side border runs. */
+const SIDE_X = 10.25;
+/** Heights at which a side border's figures sit, `step` apart, from under its crown down to the foot of the arch. */
+const sideSteps = (step: number): number[] => Array.from({ length: Math.floor(84 / step) + 1 }, (_, i) => 47 + i * step);
+/** Black figures, holes cut out. */
+const soot = (d: string) => `<path d="${d}" fill="${SOOT}" fill-rule="evenodd"/>`;
+/** Black lines. */
+const sootLine = (d: string, width: number) => `<path d="${d}" ${line(width, SOOT)}/>`;
+/** A crown figure, drawn round the origin, set in the corner between the frame and the top of the arch. */
+const crown = (inner: string) => `<g transform="translate(13 36)">${inner}</g>`;
+
+/** A small flame, tip at the top, centred on `y`. */
+const flame = (y: number) => `M${SIDE_X} ${num(y - 3)}c1.5 1.8 2 3 2 4.1a2 2 0 0 1-4 0c0-1.1.5-2.3 2-4.1Z`;
+/** A four-pointed star centred on `y`. */
+const star = (y: number, r = 2.2) =>
+  `M${SIDE_X} ${num(y - r)}L${num(SIDE_X + 0.6)} ${num(y - 0.6)}L${num(SIDE_X + r)} ${num(y)}L${num(SIDE_X + 0.6)} ${num(y + 0.6)}` +
+  `L${SIDE_X} ${num(y + r)}L${num(SIDE_X - 0.6)} ${num(y + 0.6)}L${num(SIDE_X - r)} ${num(y)}L${num(SIDE_X - 0.6)} ${num(y - 0.6)}Z`;
+
+/**
+ * Black woodcut figures down the sides of a faction's cards, drawn for the left side, so a card says whose it is
+ * at a glance even where its colour does not: the Lantern Fleet's lantern with stolen stars and wisp-flames on a
+ * thread, the Red Tithe's grapnel and chain ending in a debt-hook, the Drowned Archive's book and quill over the
+ * tide, and the Brass Leviathans' cog over a riveted spine.
+ */
+const SIDES: Record<FactionId, string> = {
+  lantern:
+    crown(
+      sootLine('M0 -7.6v.1', 2.6) + sootLine('M-1 -6.6a1 1 0 0 1 2 0', 0.8) +
+      soot('M-3 -3.6 0 -6l3 2.4ZM-3 -3h6l1 4.5-1 4.5h-6l-1-4.5ZM0-1.2c1.3 1.6 1.8 2.6 1.8 3.6a1.8 1.8 0 0 1-3.6 0c0-1 .5-2 1.8-3.6ZM-3.6 6.5h7.2v1.5h-7.2Z'),
+    ) +
+    sootLine(`M${SIDE_X} 45V131`, 0.5) +
+    soot(sideSteps(8.4).map((y, i) => (i % 2 ? star(y) : flame(y + 0.5))).join('') + star(133, 1.6)),
+  tithe:
+    crown(
+      sootLine('M0 -3.6V5.6M-2.4 -2h4.8M-4.2 2.4c0 2.6 1.8 4.2 4.2 4.2s4.2-1.6 4.2-4.2', 1.3) +
+      `<circle cy="-5.4" r="1.6" fill="none" stroke="${SOOT}" stroke-width="1"/>` +
+      soot('M-5.6 3.6l1.4-2.6 1.4 2.4ZM5.6 3.6 4.2 1 2.8 3.4Z'),
+    ) +
+    sideSteps(4.6)
+      .slice(0, -1)
+      .map((y, i) =>
+        i % 2
+          ? `<rect x="${SIDE_X - 0.6}" y="${num(y - 3)}" width="1.2" height="6" rx=".6" fill="${SOOT}"/>`
+          : `<ellipse cx="${SIDE_X}" cy="${num(y)}" rx="1.6" ry="2.9" fill="none" stroke="${SOOT}" stroke-width="1.1"/>`,
+      )
+      .join('') +
+    sootLine(`M${SIDE_X} 127v4.5a2 2 0 0 1-3.6 1.2`, 1.3) +
+    soot(`M${SIDE_X - 4.2} 131.6l.8 2.4 1.8-1.4Z`),
+  archive:
+    crown(
+      soot('M-.5 0c-1.6-1.2-3.6-1.4-4.6-1v7c1-.4 3-.2 4.6 1ZM.5 0c1.6-1.2 3.6-1.4 4.6-1v7c-1-.4-3-.2-4.6 1Z') +
+      soot('M4.4-8.4c-2.2.4-5 2.6-6.2 6.6l.9.3c1.8-2.8 4-4.8 5.3-6.9Z'),
+    ) +
+    sootLine(`M${SIDE_X} 45${sideSteps(6).map(() => 'q1.8 1.5 0 3t0 3').join('')}`, 0.7) +
+    soot(sideSteps(17).map((y) => `M${SIDE_X - 2.1} ${num(y + 4)}h4.2v4.4h-4.2ZM${SIDE_X - 1.5} ${num(y + 4.4)}h.5v3.6h-.5Z`).join('')),
+  leviathan:
+    crown(
+      soot('M3.2 0a3.2 3.2 0 1 1-6.4 0a3.2 3.2 0 1 1 6.4 0ZM1.3 0a1.3 1.3 0 1 0-2.6 0a1.3 1.3 0 1 0 2.6 0Z') +
+      sootLine(
+        Array.from({ length: 8 }, (_, i) => {
+          const a = (i / 8) * Math.PI * 2;
+          return `M${num(Math.cos(a) * 3)} ${num(Math.sin(a) * 3)}L${num(Math.cos(a) * 4.6)} ${num(Math.sin(a) * 4.6)}`;
+        }).join(''),
+        1.7,
+      ),
+    ) +
+    sootLine(`M${SIDE_X} 43V131`, 0.6) +
+    `<path d="${sideSteps(6)
+      .map((y) => `M${SIDE_X - 1.3} ${num(y - 1.7)}h2.6l.5 1.7-.5 1.7h-2.6l-.5-1.7ZM${SIDE_X - 1.8} ${num(y)}l-.9 1.9M${SIDE_X + 1.8} ${num(y)}l.9 1.9`)
+      .join('')}" fill="${SOOT}" stroke="${SOOT}" stroke-width=".5" stroke-linejoin="round"/>` +
+    soot(`M${SIDE_X - 2} 134l2-2.6 2 2.6Z`),
+};
+
+/** The side borders of a faction's card, left and mirrored right; none for a card that suits no faction. */
+const sides = (faction: FactionId | undefined): string =>
+  faction ? SIDES[faction] + `<g transform="matrix(-1 0 0 1 100 0)">${SIDES[faction]}</g>` : '';
+
 const frame = (paper: string) =>
   `<defs><linearGradient id="tarot-sky" x1="0" y1="0" x2="0" y2="1">` +
   `<stop offset="0" stop-color="#1d1a45"/><stop offset=".55" stop-color="#4b3366"/><stop offset="1" stop-color="#a84f72"/></linearGradient></defs>` +
@@ -462,7 +542,7 @@ function marks(kind: CardKind): string {
 export function drawCard(card: Card): string {
   const { name, tag, when, affinity } = CARDS[card.kind];
   const tagColor = when === 'battle' ? '#97284e' : INK;
-  return frame(paperOf(affinity)) + ARCANA[card.kind] + marks(card.kind) + text(50, 21, 8.6, tagColor, tag) + title(name);
+  return frame(paperOf(affinity)) + sides(affinity) + ARCANA[card.kind] + marks(card.kind) + text(50, 21, 8.6, tagColor, tag) + title(name);
 }
 
 /**
@@ -478,5 +558,5 @@ export function drawTech(id: TechId): string {
     const x = 50 + (i - (level - 1) / 2) * 9;
     return `<path d="M${x} 112l3.4 4-3.4 4-3.4-4Z" fill="${GOLD}" stroke="${INK}" stroke-width=".6"/>`;
   }).join('');
-  return frame(paperOf(faction)) + halo + emblem + pips + text(50, 21, 8.6, INK, `Technology ${LEVEL_NAMES[level]}`) + title(name);
+  return frame(paperOf(faction)) + sides(faction) + halo + emblem + pips + text(50, 21, 8.6, INK, `Technology ${LEVEL_NAMES[level]}`) + title(name);
 }
