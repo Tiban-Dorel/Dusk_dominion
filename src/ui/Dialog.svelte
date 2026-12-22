@@ -25,7 +25,12 @@
       clearTimeout(timer);
       closing = false;
       pull = 0;
-      if (!dialog.open) dialog.showModal();
+      if (!dialog.open) {
+        dialog.showModal();
+        // Opening focuses the first button, which may sit below a long text (the year’s report ends in one), and
+        // the browser scrolls down to it; a dialog opened again also keeps where it was left. Reading starts at the top.
+        dialog.scrollTop = 0;
+      }
     } else if (dialog.open && !closing) {
       // Let the sheet slide away before the dialog leaves the page.
       closing = true;

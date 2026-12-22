@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import { fade } from 'svelte/transition';
   import type { FactionId } from '../engine/factions';
-  import { claimAt, DEEP, holderOf, type Claim, type Garrison, type PlayerId, type Port, type Ship } from '../engine/game';
+  import { BATTERY, claimAt, DEEP, holderOf, type Claim, type Garrison, type PlayerId, type Port, type Ship } from '../engine/game';
   import { CENTER, hexDistance, hexKey, type Hex } from '../engine/hex';
   import { ISLANDS, TERRAIN_NAMES, worthOf, type GameMap, type Tile } from '../engine/map';
   import type { OldOneId } from '../engine/deep';
@@ -14,7 +14,7 @@
   import { PALETTE } from '../render/palette';
   import { discard, loadSvg, paint, release } from '../render/raster';
   import { hexPath } from '../render/shapes';
-  import { ANCHORAGE, drawCaptain, drawPort, drawTroop } from '../render/ship';
+  import { ANCHORAGE, drawBattery, drawCaptain, drawPort, drawTroop } from '../render/ship';
   import { drawTile, TILE_ART_DEFS, TILE_DEFS } from '../render/tiles';
   import { bearing } from './bearing';
   import { reducedMotion } from './fx';
@@ -629,6 +629,9 @@
         {#each ports as port (hexKey(port.hex))}
           {@const at = hexToPoint(port.hex)}
           <g transform="translate({at.x} {at.y - PORT_RISE})" aria-hidden="true">{@html port.owner === DEEP ? drawShrine(foe) : drawPort(factionOf(port.owner))}</g>
+          {#if (port.guns ?? 0) > 0}
+            <g transform="translate({at.x + 50} {at.y - PORT_RISE + 34}) scale(1.15)" aria-hidden="true">{@html drawBattery(port.guns!, BATTERY.hp)}</g>
+          {/if}
         {/each}
         {#if selectedAt}
           {#key selectedAt}

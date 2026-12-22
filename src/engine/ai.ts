@@ -1,8 +1,9 @@
+import { HIT_ABOVE } from './battle';
 import { CARDS, type Card, type CardKind } from './cards';
 import { callers, DEEP, DOOM_MAX, galleonDice, HORRORS, isLoneSloop, isWater, musterers, singers, SINGING_GROUNDS } from './deep';
 import type { FactionId } from './factions';
 import {
-  buildCost, buildSites, canBuild, captainsLeft, cardPicks, cardRoutes, cardTargets, carriable, garrisonAt, holdOfShip,
+  bombardSites, buildCost, buildSites, canBuild, captainsLeft, cardPicks, cardRoutes, cardTargets, carriable, garrisonAt, holdOfShip,
   islandsHeld, islandWorth, isTech, payment, readyIslands, priceOf, roomAt, routes, stats, techCost,
   techLock, toAct, troopRoom, type Action, type Claim, type Fleet, type Game, type Garrison, type PlayerId, type Port, type Ship,
 } from './game';
@@ -157,6 +158,30 @@ export function chooseAction(game: Game): Action {
     }
   }
 
+  // Bombarding the Drowned: as many of them gone as its ships' dice are likely to hit.
+  for (const at of bombardSites(game, me)) {
+    const held = garrisonAt(game, at)!;
+    const sharpen = stats(player).seaSharpen;
+    const hits = game.ships
+      .filter((s) => s.owner === me && hexDistance(s.hex, at) <= 1)
+      .reduce((n, s) => n + HULLS[hullOf(s)].dice * Math.min(1, (10 - HIT_ABOVE + HULLS[hullOf(s)].sharpen + sharpen) / 10), 0);
+    const count = Math.max(0, held.count - Math.round(hits));
+    const garrisons = game.garrisons.map((g) => (g === held ? { ...g, count } : g)).filter((g) => g.count > 0);
+    options.push({ action: { type: 'bombard', at }, outlook: { ...now, garrisons } });
+  }
+
+  // Guns for a port: worth about a ship that never leaves it, more with horrors about.
+  for (const at of buildSites(game)) {
+    if (!canBuild(game, at, {}, 0, 0, true)) continue;
+    const paid = payment(game, me, buildCost(player, {}, 0, 0, true), 'coin')!;
+    const lost = paid.exhaust.reduce((n, h) => n + islandWorth(game, me, h).mana, 0);
+    const threat = game.ships.some((s) => s.owner === DEEP && hexDistance(s.hex, at) <= 2) ? WEIGHT.ship : 0;
+    options.push({
+      action: { type: 'build', at, ships: {}, troops: 0, exhaust: paid.exhaust, guns: true },
+      outlook: { ...now, coins: now.coins - paid.purse, bonus: WEIGHT.ship + threat - WEIGHT.spent * lost },
+    });
+  }
+
   const base = worth(now);
   let best: Action = { type: 'pass' };
   let bestGain = 0;
@@ -220,8 +245,6 @@ const bestOf = <T>(items: readonly T[], score: (item: T) => number): T | undefin
 
 /** Cards that draw or give actions first, so the cards they bring can be played too; launching and sailing last. */
 const PLAY_ORDER: readonly CardKind[] = [
-  // Moored cards first: they keep paying, and count as allies for the rest of the year.
-  'beacon', 'cat', 'counting', 'shelf', 'figurehead', 'drums',
   'tide', 'chart', 'orders', 'parley', 'souls', 'tear', 'candle', 'hymnal', 'logbook', 'burn', 'index', 'wisp', 'lamplighters', 'bargain',
   'atlas', 'astrolabe', 'pearl', 'codex', 'annals', 'schematics', 'sunstone', 'elder', 'trident', 'harpoon', 'rivets',
   'levy', 'interest', 'sapphire', 'seal', 'ledger', 'charter', 'offering', 'blackmail', 'grapnel', 'sheathing', 'boarding', 'deed',
@@ -298,10 +321,22 @@ function playCard(game: Game, me: PlayerId, card: Card, worth: (o: Outlook) => n
 
 /** The technologies each faction wants, most wanted first. */
 const TECH_ORDER: Record<FactionId, readonly TechId[]> = {
-  lantern: ['winds', 'lines', 'compass', 'ledgers', 'charts', 'tolls', 'shipyards', 'guild', 'marines', 'keels', 'carronades', 'scriptorium', 'citadels'],
-  tithe: ['tolls', 'guild', 'shipyards', 'ledgers', 'winds', 'marines', 'keels', 'charts', 'lines', 'carronades', 'scriptorium', 'compass', 'citadels'],
-  archive: ['ledgers', 'scriptorium', 'charts', 'winds', 'tolls', 'guild', 'shipyards', 'marines', 'keels', 'lines', 'compass', 'carronades', 'citadels'],
-  leviathan: ['marines', 'keels', 'carronades', 'citadels', 'winds', 'lines', 'tolls', 'shipyards', 'ledgers', 'charts', 'guild', 'scriptorium', 'compass'],
+  lantern: [
+    'winds', 'lines', 'compass', 'witchlight', 'ledgers', 'charts', 'signals', 'tolls', 'shipyards', 'credit', 'guild', 'marines', 'vanguard',
+    'keels', 'carronades', 'mortars', 'scriptorium', 'requiem', 'academy', 'citadels', 'batteries',
+  ],
+  tithe: [
+    'tolls', 'guild', 'credit', 'shipyards', 'batteries', 'ledgers', 'winds', 'marines', 'keels', 'charts', 'signals', 'lines',
+    'witchlight', 'carronades', 'vanguard', 'mortars', 'scriptorium', 'requiem', 'compass', 'academy', 'citadels',
+  ],
+  archive: [
+    'ledgers', 'scriptorium', 'requiem', 'charts', 'academy', 'winds', 'tolls', 'credit', 'guild', 'shipyards', 'marines', 'vanguard',
+    'keels', 'lines', 'signals', 'compass', 'witchlight', 'carronades', 'mortars', 'citadels', 'batteries',
+  ],
+  leviathan: [
+    'marines', 'vanguard', 'keels', 'carronades', 'mortars', 'citadels', 'winds', 'lines', 'witchlight', 'tolls', 'credit', 'shipyards',
+    'ledgers', 'charts', 'signals', 'guild', 'scriptorium', 'requiem', 'academy', 'compass', 'batteries',
+  ],
 };
 
 /**
@@ -328,8 +363,7 @@ function chooseMarket(game: Game, me: PlayerId, luck: number): Action {
       ((info.effect?.doom ?? 0) > 0 ? -game.deep.doom / 2 : 0) +
       (info.effect?.curse ? -1 : 0) +
       (info.affinity === player.faction ? 1 : 0) +
-      // A moored card pays every year, and an ally card pays more in a deck of its own faction.
-      (info.keep ? 2 : 0) +
+      // An ally card pays more in a deck of its own faction.
       ((info.ally || info.allyEdge) && info.affinity === player.faction ? 1 : 0) +
       luck * 0.5
     );

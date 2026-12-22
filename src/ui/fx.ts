@@ -7,7 +7,7 @@
 
 import type { Point } from '../render/layout';
 
-type Kind = 'spark' | 'splash' | 'ember' | 'smoke' | 'coin' | 'splinter' | 'gold';
+type Kind = 'spark' | 'splash' | 'ember' | 'smoke' | 'coin' | 'splinter' | 'gold' | 'doom';
 
 interface Particle {
   kind: Kind;
@@ -49,6 +49,8 @@ const RECIPES: Record<Kind, Recipe> = {
   coin: { count: 6, speed: [120, 220], life: [0.8, 1.0], size: [13, 15], gravity: 0, drag: 0.2 },
   splinter: { count: 14, speed: [110, 260], life: [0.6, 1.1], size: [5, 9], gravity: 520, drag: 0.5, angle: -Math.PI / 2, spread: 1.4 },
   gold: { count: 40, speed: [60, 220], life: [1.6, 2.8], size: [5, 10], gravity: 50, drag: 0.6, angle: -Math.PI / 2, spread: 1.3 },
+  /** The Deep's green sea-fire, rising off a rite and flying to the doom eye. */
+  doom: { count: 26, speed: [30, 120], life: [0.9, 1.7], size: [6, 12], gravity: -70, drag: 0.35 },
 };
 
 /** The most particles alive at once. A burst past this is cut short rather than slowing the game. */
@@ -121,6 +123,7 @@ function makeSprites() {
     splash: glow('#9fe3ff', '#ffffff'),
     smoke: glow('#3a3550aa', '#5a5470aa', 48),
     gold: glow('#ffd77a', '#fffbe8'),
+    doom: glow('#7be0a0', '#e6fff0'),
     coin: coinSprite(),
     splinter: splinterSprite(),
   };
@@ -189,13 +192,16 @@ export function burst(at: Point | null, kind: Kind, scale = 1): void {
   start();
 }
 
-/** Sends coins from one point to another, such as from a card to the purse. */
-export function fly(from: Point | null, to: Point | null, count: number): void {
+/**
+ * Sends coins from one point to another, such as from a card to the purse; sea-fire, from a rite to the doom eye; or
+ * gold light, from a ward sealed to the counter.
+ */
+export function fly(from: Point | null, to: Point | null, count: number, kind: 'coin' | 'doom' | 'gold' = 'coin'): void {
   if (!from || !to || !ctx || reducedMotion() || count <= 0) return;
-  const recipe = RECIPES.coin;
+  const recipe = RECIPES[kind];
   const shown = Math.min(count, 8);
   for (let i = 0; i < shown; i++) {
-    const p = spawn('coin', from.x, from.y, recipe);
+    const p = spawn(kind, from.x, from.y, recipe);
     if (!p) break;
     p.from = { x: from.x, y: from.y };
     p.to = to;

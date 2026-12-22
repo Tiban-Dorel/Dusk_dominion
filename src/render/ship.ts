@@ -54,6 +54,25 @@ export const drawShip = (faction: FactionId): string => `<use href="#ship-${fact
 export const drawPort = (faction: FactionId): string => `<use href="#port-${faction}"/>`;
 
 /**
+ * A port's battery: a black cannon on its carriage, about 40 wide, its wheels on (0, 0), with a gold pip above it for
+ * each hit it can still take, out of `most`.
+ */
+export function drawBattery(left: number, most: number): string {
+  const pips = Array.from({ length: most }, (_, i) => {
+    const x = (i - (most - 1) / 2) * 11;
+    return `<circle cx="${x}" cy="-30" r="4" fill="${i < left ? '#f2c14e' : '#4a4a58'}" stroke="#1a1a22" stroke-width="1.6"/>`;
+  }).join('');
+  return (
+    `<path d="M-18-8 16-19l3 8-34 11Z" fill="#26262e" stroke="#e0b86a" stroke-width="2" stroke-linejoin="round"/>` +
+    `<circle cx="17" cy="-15" r="3.4" fill="#0d0d12"/>` +
+    `<path d="M-16 0h22l-4-9h-14Z" fill="#6b4426" stroke="#2a180c" stroke-width="1.6" stroke-linejoin="round"/>` +
+    `<circle cx="-10" cy="0" r="5" fill="#4a2e18" stroke="#2a180c" stroke-width="1.6"/>` +
+    `<circle cx="3" cy="0" r="5" fill="#4a2e18" stroke="#2a180c" stroke-width="1.6"/>` +
+    pips
+  );
+}
+
+/**
  * A faction's carved troop, or one of the Drowned for the Deep: the foot of its base on (0, 0), about 44 wide and 104
  * tall. Needs SHIP_DEFS in the document.
  */

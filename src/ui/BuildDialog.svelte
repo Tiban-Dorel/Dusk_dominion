@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import type { FactionId } from '../engine/factions';
   import { CAPTAIN, HULL_IDS, HULLS, fleetSize, fleetWords, type Fleet, type HullId } from '../engine/hulls';
-  import { drawCaptain, drawShip, drawTroop } from '../render/ship';
+  import { drawCaptain, drawPort, drawShip, drawTroop } from '../render/ship';
   import PayPicker, { type Isle } from './PayPicker.svelte';
 
   interface Props {
@@ -15,7 +15,9 @@
     hulls: Record<HullId, { cost: number; locked: string | null }>;
     /** How many troops could go aboard, with these new ships. */
     troopRoom: (ships: Fleet) => number;
-    costOf: (ships: Fleet, troops: number, captains: number) => number;
+    costOf: (ships: Fleet, troops: number, captains: number, guns: boolean) => number;
+    /** Guns for the port, with Harbour Batteries: what they cost, and whether the port has them already. Null without. */
+    battery: { cost: number; built: boolean } | null;
     /** How many more captains may be recruited, and what one costs. */
     captainsLeft: number;
     captainCost: number;
@@ -26,11 +28,12 @@
     /** The best islands to spend for a cost, or null if it cannot be paid. */
     suggest: (cost: number) => string[] | null;
     /** Why this build, paid this way, cannot be made, or null. */
-    problem: (ships: Fleet, troops: number, captains: number, keys: readonly string[]) => string | null;
-    onbuild: (ships: Fleet, troops: number, captains: number, keys: readonly string[]) => void;
+    problem: (ships: Fleet, troops: number, captains: number, guns: boolean, keys: readonly string[]) => string | null;
+    onbuild: (ships: Fleet, troops: number, captains: number, guns: boolean, keys: readonly string[]) => void;
   }
-  let { faction, place, maxShips, hulls, troopRoom, costOf, captainsLeft, captainCost, perCoin, purse, islands, suggest, problem, onbuild }: Props =
-    $props();
+  let {
+    faction, place, maxShips, hulls, troopRoom, costOf, battery, captainsLeft, captainCost, perCoin, purse, islands, suggest, problem, onbuild,
+  }: Props = $props();
 
   /** How big each hull is drawn, smallest to largest. */
   const SCALE: Record<HullId, number> = { sloop: 0.72, brigantine: 0.88, frigate: 1.04, clipper: 0.94 };
@@ -38,27 +41,29 @@
   // Start from a brigantine if one can be had, or else a coin's worth of troops.
   const opening = untrack(() => {
     const one: Fleet = { brigantine: 1 };
-    if (maxShips > 0 && suggest(costOf(one, 0, 0)) !== null) return { ships: one, troops: 0 };
+    if (maxShips > 0 && suggest(costOf(one, 0, 0, false)) !== null) return { ships: one, troops: 0 };
     return { ships: {} as Fleet, troops: Math.min(perCoin, troopRoom({})) };
   });
   let ships = $state<Fleet>(opening.ships);
   let troops = $state(opening.troops);
   let captains = $state(0);
-  let chosen = $state<string[]>(untrack(() => suggest(costOf(opening.ships, opening.troops, 0)) ?? []));
+  let guns = $state(false);
+  let chosen = $state<string[]>(untrack(() => suggest(costOf(opening.ships, opening.troops, 0, false)) ?? []));
 
   const count = $derived(fleetSize(ships));
-  const cost = $derived(costOf(ships, troops, captains));
+  const cost = $derived(costOf(ships, troops, captains, guns));
   const room = $derived(troopRoom(ships));
-  const why = $derived(problem(ships, troops, captains, chosen));
-  const nothing = $derived(count + troops + captains === 0);
+  const why = $derived(problem(ships, troops, captains, guns, chosen));
+  const nothing = $derived(count + troops + captains === 0 && !guns);
 
   /** Changes what is built, and picks the best way to pay for it afresh. */
-  function set(nextShips: Fleet, nextTroops: number, nextCaptains = captains) {
+  function set(nextShips: Fleet, nextTroops: number, nextCaptains = captains, nextGuns = guns) {
     ships = nextShips;
+    guns = nextGuns;
     const space = troopRoom(ships);
     captains = Math.max(0, Math.min(captainsLeft, space, nextCaptains));
     troops = Math.max(0, Math.min(space - captains, nextTroops));
-    chosen = suggest(costOf(ships, troops, captains)) ?? islands.filter((i) => i.coin > 0).map((i) => i.key);
+    chosen = suggest(costOf(ships, troops, captains, guns)) ?? islands.filter((i) => i.coin > 0).map((i) => i.key);
   }
 
   const add = (id: HullId, by: number) => set({ ...ships, [id]: Math.max(0, (ships[id] ?? 0) + by) }, troops);
@@ -117,13 +122,27 @@
       >
     {/if}
   </div>
+  {#if battery}
+    <div class="stepper" class:locked={battery.built}>
+      <svg viewBox="-50 -42 100 84" aria-hidden="true">{@html drawPort(faction)}</svg>
+      <span class="what">
+        Battery
+        <small>{battery.built ? 'This port already has its guns.' : `${coins(battery.cost)}. Fights for the port like a ship that cannot sail.`}</small>
+      </span>
+      {#if !battery.built}
+        <button aria-label="No battery" disabled={!guns} onclick={() => set(ships, troops, captains, false)}>−</button>
+        <span class="n num" aria-live="polite">{guns ? 1 : 0}</span>
+        <button aria-label="A battery" disabled={guns} onclick={() => set(ships, troops, captains, true)}>+</button>
+      {/if}
+    </div>
+  {/if}
 </div>
 
 <p class="cost">Costs <span class="num">{cost}</span> {cost === 1 ? 'coin' : 'coins'}</p>
 
 <PayPicker currency="coin" {cost} {purse} {islands} {chosen} problem={nothing ? null : why} ontoggle={toggle} />
 
-<button class="go" disabled={why !== null} onclick={() => onbuild(ships, troops, captains, chosen)}>
+<button class="go" disabled={why !== null} onclick={() => onbuild(ships, troops, captains, guns, chosen)}>
   {#if nothing}
     Choose what to build
   {:else}
@@ -131,6 +150,7 @@
       count > 0 && fleetWords(ships),
       troops > 0 && `${troops} ${troops === 1 ? 'troop' : 'troops'}`,
       captains > 0 && (captains === 1 ? 'a captain' : `${captains} captains`),
+      guns && 'a battery',
     ]
       .filter(Boolean)
       .join(' and ')}

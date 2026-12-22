@@ -1,4 +1,5 @@
 import { CARDS, type Card, type CardKind } from '../engine/cards';
+import type { FactionId } from '../engine/factions';
 import { LEVEL_NAMES, TECHS, type TechId } from '../engine/tech';
 import { FACTION_ART, FACTION_COLOR } from './factions';
 
@@ -384,47 +385,6 @@ const ARCANA: Record<CardKind, string> = {
     `<g fill="${PALE}"><circle cx="66" cy="68" r="2"/><circle cx="72" cy="78" r="2"/><circle cx="64" cy="94" r="2"/><circle cx="76" cy="90" r="1.6"/></g>` +
     `<g fill="${SUN}" stroke="#8a4f45" stroke-width=".8"><circle cx="60" cy="76" r="2.6"/><circle cx="70" cy="98" r="2.6"/></g>` +
     `<path d="M74 70l4-2M60 66l2-4" ${line(1.4, '#d8e0ea')}/>`,
-  // A one-eyed black cat asleep on a coil of rope.
-  cat:
-    `<path d="M24 102c4-10 48-10 52 0-4 7-48 7-52 0Z" fill="#b3716c" stroke="${PALE}" stroke-width="1.2"/><path d="M30 100q20-6 40 0M34 104q16-4 32 0" ${line(1, '#5a2f48')}/>` +
-    `<path d="M32 96c-2-14 8-24 22-24 6 0 10 2 12 6l2-8 3 9c3 3 3 9 1 13-6 6-30 8-40 4Z" fill="#14121c" stroke="${PALE}" stroke-width="1.4" stroke-linejoin="round"/>` +
-    `<path d="M62 84q3 2 6 0" ${line(1.2, PALE)}/><circle cx="66" cy="80" r="1.8" fill="${SUN}"/><path d="M32 96q-8-2-6-10" ${line(2.4, '#14121c')}/>` +
-    `<path d="M70 52l2 4 4 1-3 3 1 4-4-2-4 2 1-4-3-3 4-1Z" fill="${PALE}"/>`,
-  // A brass angel with folded wings, eyes shut, on a bow.
-  figurehead:
-    `<path d="M24 110q14-26 40-34l12 4q-24 10-36 30Z" fill="#4f2f1a" stroke="${PALE}" stroke-width="1.2" stroke-linejoin="round"/>` +
-    `<path d="M50 84c-4-10-2-24 6-30 6 2 8 8 6 14l-2 16Z" fill="${GOLD}" stroke="${PALE}" stroke-width="1.4" stroke-linejoin="round"/>` +
-    `<circle cx="58" cy="52" r="6" fill="${GOLD}" stroke="${PALE}" stroke-width="1.2"/><path d="M55 52q1.4 1 3 0M59 52q1.4 1 3 0" ${line(.8, INK)}/>` +
-    `<path d="M48 62c-12-6-18-2-22 6 8-2 14 0 20 6M50 70c-10 0-14 4-16 10 6-3 11-4 16-2" fill="#e8c27a" stroke="${PALE}" stroke-width="1" stroke-linejoin="round"/>` +
-    `<circle cx="58" cy="52" r="11" ${line(.8, GOLD)}/>`,
-  // A clerk's tall desk, a ledger and a stack of coins on the quay.
-  counting:
-    `<path d="M28 108V74h44v34" fill="#6b3f24" stroke="${PALE}" stroke-width="1.4"/><path d="M26 74l48-8v8H26Z" fill="#8a5a3a" stroke="${PALE}" stroke-width="1.2" stroke-linejoin="round"/>` +
-    `<path d="M34 70l14-2v-8l-14 2Z" fill="#f3e3c4" stroke="${PALE}" stroke-width="1"/><path d="M48 68l14-2v-8l-14 2Z" fill="#e8d2a8" stroke="${PALE}" stroke-width="1"/>` +
-    `<path d="M66 56 60 44" ${line(1.4, PALE)}/><path d="M60 44l-3-5 5 3Z" fill="${PALE}"/>` +
-    `<g fill="${SUN}" stroke="#8a4f45" stroke-width="1"><ellipse cx="50" cy="100" rx="8" ry="3"/><ellipse cx="50" cy="96" rx="8" ry="3"/><ellipse cx="50" cy="92" rx="8" ry="3"/></g>` +
-    `<path d="M34 82h32" ${line(1, GOLD)}/>`,
-  // A shelf of books, one leaning to whisper to the next.
-  shelf:
-    `<path d="M24 98h52M24 60h52" ${line(2.6, '#b3716c')}/>` +
-    [[28, '#2f6f86', 0], [36, '#97284e', 0], [44, '#453457', 0], [52, '#8fa05c', 0], [62, '#2f9299', 14]].map(([x, c, r]) => `<rect x="${x}" y="66" width="7" height="32" rx="1" fill="${c}" stroke="${PALE}" stroke-width="1" transform="rotate(${r} ${x} 98)"/>`).join('') +
-    `<path d="M32 74h-1M40 74h-1M48 74h-1M56 74h-1" ${line(1.6, GOLD)}/>` +
-    `<path d="M74 70q4 4 0 8M78 66q6 8 0 16" ${line(1.2, '#9fe6ee')}/>` +
-    `<path d="M30 52q4-4 8 0M46 50q4-4 8 0" ${line(1, PALE)}/>`,
-  // A clam-shell drum, and the beaters crossed over it.
-  drums:
-    `<path d="M28 84c0-10 10-16 22-16s22 6 22 16v12c0 8-10 12-22 12s-22-4-22-12Z" fill="#e8b8b0" stroke="${PALE}" stroke-width="1.4"/>` +
-    `<ellipse cx="50" cy="84" rx="22" ry="8" fill="#c9bca4" stroke="${PALE}" stroke-width="1.4"/>` +
-    `<path d="M32 90v12M40 92v14M50 93v15M60 92v14M68 90v12" ${line(1, '#a83f58')}/>` +
-    `<path d="M34 54 52 80M66 54 48 80" ${line(2.4, '#b3716c')}/><circle cx="34" cy="54" r="4" fill="${PALE}"/><circle cx="66" cy="54" r="4" fill="${PALE}"/>` +
-    `<path d="M22 74l-6-2M78 74l6-2M24 66l-5-5M76 66l5-5" ${line(1.4, SUN)}/>`,
-  // A lighthouse on its rock, its beam sweeping the dark.
-  beacon:
-    `<path d="M56 60 86 48v26Z" fill="${SUN}" opacity=".35"/><path d="M44 60 14 48v26Z" fill="${SUN}" opacity=".2"/>` +
-    `<path d="M42 104l4-40h8l4 40Z" fill="#f3e3c4" stroke="${PALE}" stroke-width="1.4" stroke-linejoin="round"/>` +
-    `<path d="M45 76h10M44 88h12" ${line(3.4, '#97284e')}/>` +
-    `<path d="M44 64h12v-8H44Z" fill="${SUN}" stroke="${PALE}" stroke-width="1.2"/><path d="M42 56l8-6 8 6Z" fill="#97284e" stroke="${PALE}" stroke-width="1.2" stroke-linejoin="round"/>` +
-    `<path d="M24 110c6-8 14-8 20-6h12c8-2 14-2 20 6Z" fill="#6b6478" stroke="${PALE}" stroke-width="1.2" stroke-linejoin="round"/>`,
   // A sea wall of piled stones, a wave breaking on it, and a cottage safe behind.
   breakwater:
     `<path d="M24 104h52" ${line(1.4)}/><path d="M58 84h14l4 20H54Z" fill="#f3e3c4" stroke="${PALE}" stroke-width="1.3" stroke-linejoin="round"/>` +
@@ -448,10 +408,22 @@ const RAYS = Array.from({ length: 24 }, (_, i) => {
 
 /** The arch the picture sits in, open at the foot. */
 const ARCH = 'M13 134V64a37 37 0 0 1 74 0v70';
-const FRAME =
+/** Plain parchment, for cards that suit no faction. */
+const PAPER = '#f3e3c4';
+
+/** Two colours mixed, `t` of the way from `a` to `b`. */
+function mix(a: string, b: string, t: number): string {
+  const channel = (c: string, i: number) => parseInt(c.slice(1 + i * 2, 3 + i * 2), 16);
+  return '#' + [0, 1, 2].map((i) => Math.round(channel(a, i) + (channel(b, i) - channel(a, i)) * t).toString(16).padStart(2, '0')).join('');
+}
+
+/** The paper a card is printed on: tinted with the colour of the faction it suits, so the whole card says whose it is. */
+const paperOf = (faction: FactionId | undefined): string => (faction ? mix(PAPER, FACTION_COLOR[faction], 0.5) : PAPER);
+
+const frame = (paper: string) =>
   `<defs><linearGradient id="tarot-sky" x1="0" y1="0" x2="0" y2="1">` +
   `<stop offset="0" stop-color="#1d1a45"/><stop offset=".55" stop-color="#4b3366"/><stop offset="1" stop-color="#a84f72"/></linearGradient></defs>` +
-  `<rect width="100" height="170" rx="7" fill="#f3e3c4"/>` +
+  `<rect width="100" height="170" rx="7" fill="${paper}"/>` +
   `<rect x="4.5" y="4.5" width="91" height="161" rx="4" fill="none" stroke="${GOLD}" stroke-width="1.6"/>` +
   `<rect x="7.5" y="7.5" width="85" height="155" rx="2.5" fill="none" stroke="${INK}" stroke-width=".6"/>` +
   `<path d="${ARCH}Z" fill="url(#tarot-sky)" stroke="${INK}" stroke-width="1.4"/>` +
@@ -465,9 +437,6 @@ const FRAME =
 const text = (x: number, y: number, size: number, fill: string, s: string) =>
   `<text x="${x}" y="${y}" font-family="'IM Fell English', Georgia, serif" font-size="${size}" text-anchor="middle" fill="${fill}">${s}</text>`;
 
-/** Studs on the four corners, in a faction's colour. */
-const studs = (color: string) =>
-  `<g fill="${color}" stroke="${INK}" stroke-width=".5"><circle cx="11" cy="11" r="2.6"/><circle cx="89" cy="11" r="2.6"/><circle cx="11" cy="159" r="2.6"/><circle cx="89" cy="159" r="2.6"/></g>`;
 
 /** A name on the ribbon at the foot of the card: long names shrink to fit. */
 function title(name: string): string {
@@ -475,35 +444,30 @@ function title(name: string): string {
   return text(50, 149.5 + (9.5 - size) / 3, size, '#f7e6d3', name);
 }
 
-/** The corner studs take the colour of the faction the card suits; rare cards get a star at the top. */
+/** Marks for what is special about a card: an ally bonus, or rare, with a star at the top. */
 function marks(kind: CardKind): string {
-  const { affinity, rare, keep, ally, allyEdge } = CARDS[kind];
+  const { affinity, rare, ally, allyEdge } = CARDS[kind];
   let out = '';
-  // At the foot of the arch: an anchor for a card that stays moored in play, linked rings for an ally bonus.
-  if (keep) {
-    out += `<circle cx="50" cy="125" r="7" fill="${INK}" stroke="${GOLD}" stroke-width="1.2"/>` +
-      `<circle cx="50" cy="120.6" r="1.4" ${line(0.9, GOLD)}/><path d="M50 122v7.4M47.4 123.6h5.2M45.6 126.4q0 3.2 4.4 3.2t4.4-3.2" ${line(1.1, GOLD)}/>`;
-  }
+  // At the foot of the arch: linked rings for an ally bonus.
   if (affinity && (ally || allyEdge)) {
     const c = FACTION_COLOR[affinity];
-    const x = keep ? 64 : 50;
+    const x = 50;
     out += `<circle cx="${x - 2.6}" cy="125" r="4" ${line(1.8, c)}/><circle cx="${x + 2.6}" cy="125" r="4" ${line(1.8, c)}/>` +
       `<circle cx="${x - 2.6}" cy="125" r="4" ${line(0.5, INK)}/><circle cx="${x + 2.6}" cy="125" r="4" ${line(0.5, INK)}/>`;
   }
-  if (affinity) out += studs(FACTION_COLOR[affinity]);
   if (rare) out += `<path d="M50 25.5l1.6 3.4 3.6.4-2.7 2.4.8 3.6-3.3-1.9-3.3 1.9.8-3.6-2.7-2.4 3.6-.4Z" fill="${GOLD}" stroke="${INK}" stroke-width=".5"/>`;
   return out;
 }
 
 export function drawCard(card: Card): string {
-  const { name, tag, when } = CARDS[card.kind];
+  const { name, tag, when, affinity } = CARDS[card.kind];
   const tagColor = when === 'battle' ? '#97284e' : INK;
-  return FRAME + ARCANA[card.kind] + marks(card.kind) + text(50, 21, 8.6, tagColor, tag) + title(name);
+  return frame(paperOf(affinity)) + ARCANA[card.kind] + marks(card.kind) + text(50, 21, 8.6, tagColor, tag) + title(name);
 }
 
 /**
- * A technology, drawn as a card like those in the market: its faction's emblem in the arch, the corner studs in the
- * faction's colour, and its level in pips over the arch.
+ * A technology, drawn as a card like those in the market: on its faction's paper, with the faction's emblem in the arch
+ * and its level in pips over the arch.
  */
 export function drawTech(id: TechId): string {
   const { name, faction, level } = TECHS[id];
@@ -514,5 +478,5 @@ export function drawTech(id: TechId): string {
     const x = 50 + (i - (level - 1) / 2) * 9;
     return `<path d="M${x} 112l3.4 4-3.4 4-3.4-4Z" fill="${GOLD}" stroke="${INK}" stroke-width=".6"/>`;
   }).join('');
-  return FRAME + halo + emblem + pips + studs(color) + text(50, 21, 8.6, INK, `Technology ${LEVEL_NAMES[level]}`) + title(name);
+  return frame(paperOf(faction)) + halo + emblem + pips + text(50, 21, 8.6, INK, `Technology ${LEVEL_NAMES[level]}`) + title(name);
 }

@@ -128,6 +128,7 @@
           <div class="text">
             <h3>{info.name}</h3>
             <p>{info.text}</p>
+            {#if info.flavor}<p class="flavor">{info.flavor}</p>{/if}
             {#if use.note}<p class="note" class:battle={info.when === 'battle'}>{use.note}</p>{/if}
           </div>
         {/key}
@@ -306,6 +307,11 @@
     margin-top: 4px;
     font-size: 1.08rem;
     line-height: 1.35;
+  }
+  .text .flavor {
+    font-size: 0.92rem;
+    font-style: italic;
+    opacity: 0.75;
   }
   .text .note {
     color: #c9cde6;

@@ -1,6 +1,6 @@
 import '@fontsource/im-fell-english/400.css';
 import { mount } from 'svelte';
 import './app.css';
-import App from './ui/App.svelte';
+import Shell from './ui/Shell.svelte';
 
-mount(App, { target: document.getElementById('app')! });
+mount(Shell, { target: document.getElementById('app')! });

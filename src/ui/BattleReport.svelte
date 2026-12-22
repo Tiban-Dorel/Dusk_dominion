@@ -7,7 +7,7 @@
   import { DEEP_EMBLEM, drawHorror } from '../render/deep';
   import { drawDie } from '../render/dice';
   import { FACTION_ART } from '../render/factions';
-  import { drawCaptain, drawShip, drawTroop } from '../render/ship';
+  import { drawCaptain, drawPort, drawShip, drawTroop } from '../render/ship';
   import { buzz } from './fx';
 
   interface Props {
@@ -71,7 +71,7 @@
   }
   /** What the Deep is called in this fight: the horrors in it, or the Drowned on their beach. */
   const deepName = $derived.by(() => {
-    if (battle.kind === 'land') return shoreName;
+    if (battle.kind !== 'sea') return shoreName;
     const kinds = [...new Set(battle.combatants.filter((u) => u.owner === DEEP).map((u) => u.horror ?? 'cultist'))];
     if (kinds.length === 1) {
       const n = battle.combatants.filter((u) => u.owner === DEEP).length;
@@ -92,12 +92,22 @@
   const left = (player: PlayerId) => battle.combatants.filter((s) => s.owner === player && !sunk.has(s.id)).length;
 
   const ashore = $derived(battle.kind === 'land');
+  /** Ships firing on the Drowned ashore, who cannot answer. */
+  const bombard = $derived(battle.kind === 'bombard');
+  /** Whether a unit is drawn as a troop: everyone in a battle ashore, and the Drowned under bombardment. */
+  const onFoot = (owner: PlayerId) => ashore || (bombard && owner === DEEP);
   const outcome = $derived.by(() => {
     const mine = sides.some((p) => p.id === me);
     const standing = sides.filter((p) => left(p.id) > 0);
     const slain = battle.combatants.filter((u) => u.owner === DEEP && sunk.has(u.id));
     const bounty = slain.reduce((n, u) => n + (u.horror ? HORRORS[u.horror].bounty : 0), 0);
     const paid = bounty > 0 ? ` You earn ${bounty} ${bounty === 1 ? 'coin' : 'coins'} of bounty.` : '';
+    if (bombard) {
+      const n = slain.length;
+      if (left(DEEP) === 0) return `The guns clear the beach: ${n === 1 ? 'the last of them falls' : `all ${n} fall`}.`;
+      if (n === 0) return 'The shot falls wide. The Drowned stand their ground.';
+      return `${n === 1 ? 'One of the Drowned falls' : `${n} of the Drowned fall`}, and ${left(DEEP)} still ${left(DEEP) === 1 ? 'stands' : 'stand'}.`;
+    }
     if (slain.some((u) => u.horror === 'sleeper')) return 'Ommoth goes down into the dark, and the sun goes up out of it!';
     if (slain.some((u) => u.horror === 'galleon')) return `The Widow’s Wake goes down! Every time she sinks she comes back weaker.${paid}`;
     if (mine && left(me) > 0) {
@@ -119,11 +129,15 @@
   }
 </script>
 
-<h2>{ashore ? 'Battle ashore!' : 'Battle!'}</h2>
+<h2>{bombard ? 'Bombardment!' : ashore ? 'Battle ashore!' : 'Battle!'}</h2>
 <p>
+  {#if bombard}
+    Your ships fire on the beach, once, and the Drowned cannot answer. <span class="num">{HIT_ABOVE + 1}</span> or more is a hit.
+  {:else}
   Each {ashore ? 'troop' : 'ship'} rolls a die. <span class="num">{HIT_ABOVE + 1}</span> or more
   {ashore ? 'cuts down an enemy; troops holding their island hit one lower' : 'is a hit'}.{#if !ashore && battle.combatants.some((u) => (u.hp ?? 1) > 1)}
     Krakens and worse roll more dice, and take more hits to kill.{/if}
+  {/if}
 </p>
 
 <div class="sides" style:grid-template-columns="repeat({sides.length}, minmax(0, 1fr))">
@@ -135,15 +149,15 @@
         {@const card = CARDS[battle.cards[player.id]!]}
         <p class="card" title={card.text}>{card.name}</p>
       {/if}
-      <div class="fleet" aria-label="{left(player.id)} of {battle.combatants.filter((s) => s.owner === player.id).length} {ashore ? 'troops standing' : 'ships afloat'} at the end">
+      <div class="fleet" aria-label="{left(player.id)} of {battle.combatants.filter((s) => s.owner === player.id).length} {onFoot(player.id) ? 'troops standing' : 'ships afloat'} at the end">
         {#each battle.combatants.filter((s) => s.owner === player.id) as ship (ship.id)}
-          {#if ashore}
+          {#if onFoot(player.id)}
             <svg class="boat troop" class:dazed={dazed.has(ship.id)} class:sunk={sunkSoFar.has(ship.id)} class:slow={last && !skipped} viewBox="-34 -122 68 126" aria-hidden="true">
               {@html ship.captain && player.id !== DEEP ? drawCaptain(factionOf(player.id)) : drawTroop(player.id === DEEP ? 'deep' : factionOf(player.id))}
             </svg>
           {:else}
             <svg class="boat" class:dazed={dazed.has(ship.id)} class:sunk={sunkSoFar.has(ship.id)} class:slow={last && !skipped} viewBox="-50 -42 100 84" aria-hidden="true">
-              {@html ship.horror ? drawHorror(ship.horror) : drawShip(factionOf(player.id))}
+              {@html ship.horror ? drawHorror(ship.horror) : ship.battery ? drawPort(factionOf(player.id)) : drawShip(factionOf(player.id))}
             </svg>
           {/if}
         {/each}

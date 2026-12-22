@@ -21,18 +21,18 @@
   const BOUND: Record<OldOneId, { title: string; text: string; lost: string }> = {
     ommoth: {
       title: 'The Sleeper is bound',
-      text: 'The fifth ward is sealed, and Ommoth sinks back into the dark under the Maw. It will sleep for another age, and the Gloaming Choir will have to wait.',
-      lost: 'Your last port is ash and your last ship is lost. There is nobody left to stand against the Choir, and the Sleeper wakes in its own time.',
+      text: 'The fifth ward is sealed, and Ommoth settles back into the mud under the Maw to sleep out another age. The Gloaming Choir will have to wait a long while for their god.',
+      lost: 'Your last port is burnt and your last ship gone to the bottom. Nobody is left to stand against the Choir, and the Sleeper may wake whenever it pleases.',
     },
     armada: {
       title: 'The roll is closed',
-      text: 'The fifth ward is sealed, and the Widow’s Wake loses the wind. Her crew lay down their oars, one by one, and the dead go back to sleeping where the sea put them.',
-      lost: 'Your last port is ash and your last ship is lost. Your sailors’ names go on the Widow’s muster roll, and she sails on, fuller than before.',
+      text: 'The fifth ward is sealed, and the wind goes out of the Widow’s sails. Her crew leave the braces one by one and lie down on the deck, and the dead go back to sleep where the sea put them.',
+      lost: 'Your last port is burnt and your last ship gone to the bottom. Your people’s names go down on the Widow’s muster roll, and she sails on with a fuller crew.',
     },
     atlantis: {
       title: 'The Court sleeps',
-      text: 'The fifth ward is sealed, and the tide that rose for a hundred years turns. The Sunken Court goes still under the Maw, and the islands that are left stay above the water.',
-      lost: 'Your last port is under the sea and your last ship is lost. Nobody is left to stand against the tide, and the islands go down one by one.',
+      text: 'The fifth ward is sealed, and the tide that has risen for a hundred years turns at last. The Sunken Court goes still under the Maw, and what islands are left stay above water.',
+      lost: 'Your last port is under the sea and your last ship gone to the bottom. Nobody is left to stand against the tide, and the islands go down one after another.',
     },
   };
   const title = $derived(
@@ -45,7 +45,8 @@
     return BOUND[game.deep.foe].lost;
   });
 
-  const focus = (button: HTMLButtonElement) => button.focus();
+  /** Ready for a key press, without scrolling past the story to reach the button. */
+  const focus = (button: HTMLButtonElement) => button.focus({ preventScroll: true });
 
   let rose: SVGSVGElement;
   // A few bursts of gold for a win, a drift of smoke for a loss: a moment, not a fireworks show.

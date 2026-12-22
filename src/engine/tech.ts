@@ -12,10 +12,10 @@ import type { FactionId } from './factions';
  */
 
 export type TechId =
-  | 'winds' | 'compass' | 'lines'
-  | 'tolls' | 'shipyards' | 'guild'
-  | 'ledgers' | 'charts' | 'scriptorium'
-  | 'marines' | 'carronades' | 'keels' | 'citadels';
+  | 'winds' | 'compass' | 'lines' | 'signals' | 'witchlight'
+  | 'tolls' | 'shipyards' | 'guild' | 'credit' | 'batteries'
+  | 'ledgers' | 'charts' | 'scriptorium' | 'academy' | 'requiem'
+  | 'marines' | 'carronades' | 'keels' | 'citadels' | 'mortars' | 'vanguard';
 
 export interface Tech {
   readonly id: TechId;
@@ -42,19 +42,31 @@ export const TECHS: Record<TechId, Tech> = {
   winds: tech('winds', 'Trade Winds', 'lantern', 1, 'One more action token every year.'),
   compass: tech('compass', 'Wisp Compass', 'lantern', 2, 'Every move your ships make may go one tile further.'),
   lines: tech('lines', 'Clipper Lines', 'lantern', 2, 'You can build clippers: three coins, two tiles a move, three troops aboard.'),
+  signals: tech('signals', 'Convoy Signals', 'lantern', 2, 'One more ship fits on one tile.'),
+  witchlight: tech('witchlight', 'Witchlight Gunnery', 'lantern', 2,
+    'At sea, the hits of your ships and guns go straight through shields and plating.'),
 
   tolls: tech('tolls', 'Harbour Tolls', 'tithe', 1, 'Every island you hold is worth one more coin.'),
   shipyards: tech('shipyards', 'Shipyards', 'tithe', 2, 'Every ship costs two coins fewer to build.'),
   guild: tech('guild', 'Guild Charter', 'tithe', 2, 'Every island you hold is worth one more coin and one more mana.'),
+  credit: tech('credit', 'Letters of Credit', 'tithe', 2,
+    'Every time you build, the bankers pay the first coin: whatever you build costs one coin less.'),
+  batteries: tech('batteries', 'Harbour Batteries', 'tithe', 2,
+    'You can build guns in your ports, three coins a battery. They fight every battle there like a ship that cannot sail: two dice, three hits to silence, and mended every year.'),
 
   ledgers: tech('ledgers', 'Ledgers', 'archive', 1, 'Draw one more card every year.'),
   charts: tech('charts', 'Deep Charts', 'archive', 2, 'Two more ships fit on one tile.'),
   scriptorium: tech('scriptorium', 'Scriptorium', 'archive', 2, 'Every card in the market costs one mana less, but never less than one.'),
+  academy: tech('academy', 'Officers’ Roll', 'archive', 2, 'You may have as many captains as ships fit on one tile.'),
+  requiem: tech('requiem', 'Drowned Requiem', 'archive', 2, 'Each ship or troop of yours lost in battle gives you a mana.'),
 
   marines: tech('marines', 'Marines', 'leviathan', 1, 'Each ship carries two more troops, and a coin raises three troops instead of two.'),
   carronades: tech('carronades', 'Carronades', 'leviathan', 2, 'At sea, your dice hit two lower.'),
   keels: tech('keels', 'Frigate Keels', 'leviathan', 2, 'You can build frigates: four coins, two dice, two hits to sink, and mended every year.'),
   citadels: tech('citadels', 'Citadels', 'leviathan', 2, 'Your troops hit two lower, and no port of yours can be razed while a garrison of yours is on or next to it.'),
+  mortars: tech('mortars', 'Bomb Ketches', 'leviathan', 2,
+    'For an action token, bombard an island the Drowned hold: every ship of yours on or next to it fires its dice at them.'),
+  vanguard: tech('vanguard', 'Storming Parties', 'leviathan', 2, 'In every battle ashore, one more troop joins your side.'),
 };
 
 /** Every technology, by faction and then by level. */

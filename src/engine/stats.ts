@@ -1,4 +1,3 @@
-import { CARDS, type Card, type Ongoing } from './cards';
 import { FACTIONS, type FactionId } from './factions';
 import { HULLS, type HullId } from './hulls';
 import type { TechId } from './tech';
@@ -33,33 +32,49 @@ export interface Stats {
   readonly reachBonus: number;
   /** Whether a garrison on or next to a port keeps it from being razed. */
   readonly citadels: boolean;
+  /** Coins taken off the whole price of each build, before anything is paid. */
+  readonly credit: number;
+  /** Whether the player's hits at sea go through shields and plating. */
+  readonly pierce: boolean;
+  /** Whether the player can arm their ports with batteries. */
+  readonly batteries: boolean;
+  /** Whether the player's ships can bombard islands the Drowned hold. */
+  readonly bombard: boolean;
+  /** Troops that join the player's side in every battle ashore. */
+  readonly vanguard: number;
+  /** Mana for each of the player's ships or troops lost in battle. */
+  readonly requiem: number;
 }
 
 export const BASE_HAND = 5;
 export const BASE_RECRUIT = 2;
 
-/** What the player's moored cards add up to, for one kind of lasting effect. */
-export const moored = (player: { readonly fixtures?: readonly Card[] }, what: keyof Ongoing): number =>
-  (player.fixtures ?? []).reduce((n, c) => n + (CARDS[c.kind].keep?.[what] ?? 0), 0);
-
-export function statsOf(player: { readonly faction: FactionId; readonly techs: readonly TechId[]; readonly fixtures?: readonly Card[] }): Stats {
+export function statsOf(player: { readonly faction: FactionId; readonly techs: readonly TechId[] }): Stats {
   const has = (id: TechId) => player.techs.includes(id);
   const { tokens } = FACTIONS[player.faction];
+  const fleet = tokens.fleet + (has('charts') ? 2 : 0) + (has('signals') ? 1 : 0);
+  const captains = player.faction === 'leviathan' ? 2 : 1;
   return {
-    action: tokens.action + (has('winds') ? 1 : 0) + moored(player, 'action'),
-    fleet: tokens.fleet + (has('charts') ? 2 : 0),
-    hand: BASE_HAND + (has('ledgers') ? 1 : 0) + moored(player, 'hand'),
+    action: tokens.action + (has('winds') ? 1 : 0),
+    fleet,
+    hand: BASE_HAND + (has('ledgers') ? 1 : 0),
     discount: has('shipyards') ? 2 : 0,
     holdBonus: has('marines') ? 2 : 0,
-    captains: player.faction === 'leviathan' ? 2 : 1,
+    captains: has('academy') ? Math.max(captains, fleet) : captains,
     recruit: has('marines') ? 3 : BASE_RECRUIT,
     seaSharpen: has('carronades') ? 2 : 0,
-    landSharpen: (has('citadels') ? 2 : 0) + moored(player, 'landSharpen'),
+    landSharpen: has('citadels') ? 2 : 0,
     coinBonus: (has('tolls') ? 1 : 0) + (has('guild') ? 1 : 0),
     manaBonus: has('guild') ? 1 : 0,
     cardDiscount: has('scriptorium') ? 1 : 0,
     reachBonus: has('compass') ? 1 : 0,
     citadels: has('citadels'),
+    credit: has('credit') ? 1 : 0,
+    pierce: has('witchlight'),
+    batteries: has('batteries'),
+    bombard: has('mortars'),
+    vanguard: has('vanguard') ? 1 : 0,
+    requiem: has('requiem') ? 1 : 0,
   };
 }
 

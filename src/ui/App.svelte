@@ -4,22 +4,24 @@
   import type { Battle } from '../engine/battle';
   import { allied, CARDS } from '../engine/cards';
   import {
-    applyAction, buildCost, buildProblem, buildSites, cardPicks, cardProblem, cardRoutes, cardTargets, holdOfShip, isTech,
+    applyAction, BATTERY, BATTERY_ID, batteryAt, bombardSites, buildCost, buildProblem, buildSites, cardPicks, cardProblem, cardRoutes, cardTargets, holdOfShip, isTech,
     loadProblem, musters, footing, funds, garrisonAt, holderOf, islandWorth, newGame, payment, paymentProblem, portsOf, priceOf, readyIslands,
     roomAt, routes, stats, captainsLeft, techCost, techLock, toAct, troopRoom, DEEP, WIN_POINTS, type Currency,
-    type Action, type Card, type Game, type Load, type Player, type PlayerId, type Ship, type YearEnd,
+    type Action, type Card, type Game, type Load, type Mythos, type Player, type PlayerId, type Ship, type YearEnd,
   } from '../engine/game';
-  import { hexKey, includesHex, sameHex, uniqueHexes, type Hex } from '../engine/hex';
+  import { CENTER, hexDistance, hexKey, includesHex, sameHex, uniqueHexes, type Hex } from '../engine/hex';
   import { ISLANDS, TERRAIN_NAMES, terrainAt, tileAt, type Tile } from '../engine/map';
-  import { DOOM_MAX, DROWNED, HORRORS, OLD_ONES, dreadsOf, type Dread, type HorrorKind, type OldOneId } from '../engine/deep';
+  import { DOOM_MAX, DROWNED, HORRORS, OLD_ONES, OMENS, dreadsOf, type Dread, type HorrorKind, type OldOneId, type OmenId } from '../engine/deep';
   import { CAPTAIN_COST, HULL_IDS, HULLS, fleetSize, fleetWords, hullOf, type Fleet, type HullId } from '../engine/hulls';
   import { knowsHull, reachOf, shipCost } from '../engine/stats';
-  import { OBJECTIVES } from '../engine/objectives';
+  import { OBJECTIVES, type ObjectiveId } from '../engine/objectives';
   import { TECHS } from '../engine/tech';
+  import { SAVE_VERSION, decodeSave, encodeSave, nextCheckpoints, type Save } from '../engine/save';
   import { drawCard } from '../render/cards';
   import { drawTile } from '../render/tiles';
   import { ACTION_TOKEN } from '../render/icons';
   import { drawShip } from '../render/ship';
+  import type { Point } from '../render/layout';
   import Banner, { type Shout } from './Banner.svelte';
   import Passage from './Passage.svelte';
   import BattleReport from './BattleReport.svelte';
@@ -32,11 +34,13 @@
   import CardViewer, { type CardUse } from './CardViewer.svelte';
   import Dialog from './Dialog.svelte';
   import Dock from './Dock.svelte';
+  import DoomDraw from './DoomDraw.svelte';
+  import Storm from './Storm.svelte';
   import EndPage from './EndPage.svelte';
   import FactionSheet from './FactionSheet.svelte';
   import { attach, burst, buzz, centerOf, fly } from './fx';
   import Hand from './Hand.svelte';
-  import Moorings from './Moorings.svelte';
+  import { clearSave, loadSave, writeSave } from './storage';
   import MapView from './MapView.svelte';
   import Objectives from './Objectives.svelte';
   import Market from './Market.svelte';
@@ -59,6 +63,14 @@
   /** False while the start menu is up. The game behind it is only a backdrop until a faction is chosen. */
   let started = $state(false);
   let game = $state.raw(newGame(seed, 'lantern'));
+  /** The game kept in this browser from an earlier visit, offered on the start menu. */
+  let saved = $state.raw<Save | null>(loadSave());
+  /** Earlier states of this game, oldest first, one from the start of each of the player’s last few turns. */
+  let checkpoints = $state.raw<readonly Game[]>([]);
+  /** Set when the game could not go on by itself, so the player can choose how to carry on. */
+  let fault = $state<string | null>(null);
+  /** Whether the player has been told this browser will not keep their game. */
+  let unsavedTold = false;
   /** The player at this screen. */
   const ME: PlayerId = 0;
   /** The Deep moves all its horrors at once, so it waits a little longer to let them be seen. */
@@ -114,16 +126,40 @@
   let introDone = $state(true);
   /** The end-of-year news, shown once any battle has been seen. */
   let report = $state.raw<YearEnd | null>(null);
+  /**
+   * The doom deck being turned at the year's end, before the report: the card, the line under it, the doom the eye
+   * shows so far, and the servants that sang their rites, kept on the map until they are seen to be used up.
+   */
+  let doomShow = $state.raw<{
+    readonly omen: OmenId;
+    readonly deck: number;
+    readonly stage: 'seal' | 'draw' | 'aside';
+    /** The ward being sealed, while the stage is 'seal'. */
+    readonly ward: ObjectiveId | null;
+    /** Wards the counter shows as sealed so far. */
+    readonly sealed: number;
+    readonly outcome: string;
+    readonly caption: string;
+    readonly doom: number;
+    readonly ghosts: readonly Ship[];
+  } | null>(null);
+  /** The year whose doom deck has been turned already, so it is shown once. */
+  let doomSeen = $state.raw<YearEnd | null>(null);
+  /** True while the storm blows, during the doom deck and what follows it. */
+  let stormy = $state(false);
+  let storm = $state<Storm>();
   /** Ships stay in view until the player has seen how they sank. Troops ashore are not ships. */
   const shipsShown = $derived.by(() => {
-    const fought = battle?.kind === 'sea' ? (battle.combatants as readonly Ship[]) : [];
+    const fought = battle?.kind === 'sea' ? (battle.combatants as readonly Ship[]).filter((c) => c.id !== BATTERY_ID) : [];
     const lost = fought.filter((c) => !game.ships.some((s) => s.id === c.id));
-    return [...game.ships, ...lost];
+    return [...game.ships, ...lost, ...(doomShow?.ghosts ?? [])];
   });
   /** Despair that came at the end of the year, told one page at a time once the year's report is read. */
   let passages = $state.raw<readonly Dread[]>([]);
   /** Something on screen the game waits for the player to see. */
-  const busy = $derived(battle !== null || report !== null || passages.length > 0);
+  const busy = $derived(battle !== null || report !== null || passages.length > 0 || doomShow !== null);
+  /** The year's report waits for any battle, and for the doom deck when the Old One took its turn. */
+  const reportOpen = $derived(report !== null && !battle && !doomShow && (!report.mythos || doomSeen === report));
   const over = $derived(game.result !== null && !busy);
   const myTurn = $derived(game.phase === 'sail' && !game.result && !game.standoff && !busy);
   const shopping = $derived(game.phase === 'market' && !game.result && !busy);
@@ -132,7 +168,7 @@
   $effect(() => history.replaceState(null, '', `?seed=${game.map.seed}`));
 
   $effect(() => {
-    if (!started || game.result || busy) return;
+    if (!started || game.result || busy || fault) return;
     if (!deepActs) return;
     const timer = setTimeout(() => dispatch({ type: 'deep' }), game.standoff ? PLEDGE_DELAY : DEEP_DELAY);
     return () => clearTimeout(timer);
@@ -154,10 +190,11 @@
   let selected = $state.raw<Tile | null>(null);
   /**
    * What the player has picked up and is about to use on the map. A sailing tool with `from` was taken up by tapping
-   * a ship or port, and only moves what is there.
+   * a ship or port, and only moves what is there. Bombarding is chosen from the ships' bar, with Bomb Ketches.
    */
   type Tool =
     | { readonly kind: 'move'; readonly from?: Hex }
+    | { readonly kind: 'bombard'; readonly from: Hex }
     | { readonly kind: 'card'; readonly card: Card };
   let tool = $state.raw<Tool | null>(null);
   /**
@@ -204,7 +241,7 @@
   const fromOf = (t: Tool | null): Hex | null => (t && t.kind !== 'card' ? t.from ?? null : null);
 
   const reachable = $derived.by(() => {
-    if (!tool || tool.kind === 'card') return [];
+    if (!tool || tool.kind !== 'move') return [];
     const all = routes(game);
     const from = tool.from;
     if (!from) return all;
@@ -219,9 +256,12 @@
   const toolSites = $derived(tool?.kind === 'move' && !tool.from ? sites : []);
   /** For a card, the tiles it must go on, or null if anywhere will do. */
   const cardSpots = $derived(tool?.kind === 'card' ? cardTargets(game, ME, tool.card) : null);
+  /** Islands of the Drowned the ships on a tile could bombard. */
+  const bombardFrom = (from: Hex): Hex[] => bombardSites(game, ME).filter((h) => hexDistance(h, from) <= 1);
   const targets = $derived.by(() => {
     if (!tool) return [];
     if (tool.kind === 'card') return cardSpots ?? [];
+    if (tool.kind === 'bombard') return bombardFrom(tool.from);
     const hexes = [...reachable.map((r) => r.to), ...toolSites];
     return uniqueHexes(hexes);
   });
@@ -235,6 +275,7 @@
       const { name } = CARDS[tool.card.kind];
       return cardSpots ? `${name}: tap a glowing tile` : `${name}: drop it anywhere on the map to play it`;
     }
+    if (tool.kind === 'bombard') return 'Tap a glowing island to bombard the Drowned there';
     if (tool.from) {
       if (targets.length > 0) return 'Tap a glowing tile to sail';
       return myShipsAt(tool.from).length === 0 ? 'Your port' : 'No room to sail from here';
@@ -245,6 +286,8 @@
   const status = $derived(
     battle || (tension && !game.standoff)
       ? 'Battle!'
+      : doomShow
+        ? `A storm gathers: ${OLD_ONES[game.deep.foe].name.split(',')[0]} takes its turn`
         : game.phase === 'market' && !game.result
           ? 'The market is open'
           : game.standoff
@@ -271,7 +314,8 @@
 
   /** A tile's name, and what it is worth, for a tap on the map. */
   function tileInfo(tile: Tile): string {
-    const name = tileName(tile);
+    const guns = batteryAt(game, tile.hex)?.guns;
+    const name = guns ? `${tileName(tile)}, its guns able to take ${guns} more ${guns === 1 ? 'hit' : 'hits'}` : tileName(tile);
     if (!ISLANDS.has(tile.terrain)) return name;
     const holder = holderOf(game, tile.hex);
     const garrison = garrisonAt(game, tile.hex);
@@ -330,7 +374,210 @@
   const purse = () => centerOf(dock?.purse());
   const emblemOf = (player: PlayerId) => centerOf(counter?.spot(player));
   const middle = () => ({ x: innerWidth / 2, y: innerHeight * 0.42 });
-  const later = (ms: number, run: () => void) => setTimeout(run, ms);
+  /** Runs a flourish after a while. A flourish that fails is only a missed sparkle, never a reason to stop the game. */
+  const later = (ms: number, run: () => void) => setTimeout(() => flourish(run), ms);
+  function flourish(run: () => void) {
+    try {
+      run();
+    } catch (error) {
+      console.error('A flourish failed', error);
+    }
+  }
+
+  // Anything that goes wrong outside the game’s own moves is reported, not left to fail silently.
+  onMount(() => {
+    const onError = (event: ErrorEvent | PromiseRejectionEvent) => {
+      console.error('Unhandled error', 'error' in event ? event.error : event.reason);
+      if (started) warn('Something went wrong on screen. Your game is saved.');
+    };
+    addEventListener('error', onError);
+    addEventListener('unhandledrejection', onError);
+    return () => {
+      removeEventListener('error', onError);
+      removeEventListener('unhandledrejection', onError);
+    };
+  });
+
+  // Once any battle has been seen, a year the Old One took its turn in opens with its doom deck.
+  $effect(() => {
+    const done = report;
+    if (!started || !mapReady || !done?.mythos || battle || doomSeen === done) return;
+    untrack(() => playDoom(done, done.mythos!));
+  });
+
+  /** Counts the shows of the doom deck, so one that is skipped or swapped for another game stops where it is. */
+  let doomRun = 0;
+  /** Ends the beat the doom deck is waiting on, for a tap that hurries it on. */
+  let hurry: (() => void) | null = null;
+  /** A beat of the doom deck's show: it waits a while, or until the player hurries it on. */
+  const beat = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        if (hurry === done) hurry = null;
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      hurry = done;
+    });
+
+  /**
+   * The year's end, played out before the report: a storm blows up, each ward sealed this year is stamped and flies to
+   * the counter, the doom deck's top card is turned and read, the
+   * camera goes to whatever the omen touched, and then to each servant of the Old One that raised doom or put out from
+   * a shrine, while the eye on the counter opens step by step. The storm passes, and the report opens.
+   */
+  async function playDoom(done: YearEnd, mythos: Mythos) {
+    const run = ++doomRun;
+    const going = () => run === doomRun;
+    doomSeen = done;
+    doomShow = {
+      omen: mythos.omen,
+      deck: game.deep.omens.length + 1,
+      stage: done.sealed.length > 0 ? 'seal' : 'draw',
+      ward: null,
+      sealed: me.scored.length - done.sealed.length,
+      outcome: mythos.outcome,
+      caption: '',
+      doom: mythos.doomBefore,
+      ghosts: mythos.rites,
+    };
+    const show = (change: Partial<NonNullable<typeof doomShow>>) => {
+      if (going() && doomShow) doomShow = { ...doomShow, ...change };
+    };
+    const rise = (amount: number, from: Point | null) => {
+      fly(from, emblemOf(DEEP), 3 + amount * 2, 'doom');
+      later(800, () => {
+        if (!going() || !doomShow) return;
+        show({ doom: Math.min(DOOM_MAX, doomShow.doom + amount) });
+        burst(emblemOf(DEEP), 'doom', 0.6);
+      });
+    };
+    stormy = true;
+    view.recenter();
+    buzz([30, 60, 30]);
+
+    // The wards sealed this year, one by one: a seal stamped in gold light against the storm, which then flies home.
+    if (done.sealed.length > 0) await beat(1000);
+    for (const id of done.sealed) {
+      if (!going()) return;
+      show({ ward: id });
+      // The seal lands about here in its animation.
+      later(550, () => {
+        if (!going()) return;
+        burst(middle(), 'gold', 0.9);
+        buzz(30);
+      });
+      await beat(2600);
+      if (!going()) return;
+      show({ ward: null });
+      fly(middle(), emblemOf(ME), 6, 'gold');
+      later(750, () => {
+        if (!going() || !doomShow) return;
+        show({ sealed: doomShow.sealed + 1 });
+        burst(emblemOf(ME), 'gold', 0.7);
+      });
+      await beat(1100);
+    }
+    if (!going()) return;
+    show({ stage: 'draw' });
+
+    // The card turns over at about this point of its animation, and the sky answers.
+    later(1500, () => going() && storm?.flash());
+    await beat(5200);
+    if (!going()) return;
+
+    // The omen, on the map.
+    show({ stage: 'aside', caption: mythos.outcome });
+    const dreamt = mythos.causes.find((c) => c.label === OMENS.dreams.title);
+    const struck = mythos.omenAt.slice(0, 3);
+    if (dreamt) rise(dreamt.amount, middle());
+    if (struck.length === 0) {
+      burst(OMEN_FALLOUT[mythos.omen] === 'purse' ? purse() : emblemOf(DEEP), 'doom', 0.9);
+      await beat(2400);
+    }
+    for (const hex of struck) {
+      view.focus(hex, 1.5);
+      await beat(750);
+      if (!going()) return;
+      burst(view.shipPoint(hex), 'doom', 1.1);
+      burst(view.shipPoint(hex), 'smoke', 0.8);
+      buzz(20);
+      await beat(1500);
+      if (!going()) return;
+    }
+
+    // The Old One's servants, raising doom and putting out to sea.
+    const causes = mythos.causes.filter((c) => c !== dreamt);
+    const [stirs, ...rest] = causes;
+    // The rites are shown servant by servant, below.
+    if (mythos.rites.length > 0) rest.shift();
+    if (stirs) {
+      show({ caption: `${stirs.label}: doom +${stirs.amount}` });
+      view.focus(CENTER, 1.3);
+      await beat(750);
+      if (!going()) return;
+      burst(view.screenOf(CENTER), 'doom', 1.2);
+      rise(stirs.amount, view.screenOf(CENTER));
+      await beat(1500);
+      if (!going()) return;
+    }
+    for (const servant of mythos.rites) {
+      show({ caption: `A ${HORRORS[servant.horror ?? 'cultist'].name.toLowerCase()} finishes its rite, and is spent: doom +1` });
+      view.focus(servant.hex, 1.6);
+      await beat(800);
+      if (!going()) return;
+      const at = view.shipPoint(servant.hex);
+      burst(at, 'doom', 1.4);
+      rise(1, at);
+      buzz(25);
+      await beat(700);
+      if (!going()) return;
+      // Its rite done, the servant is used up and gone.
+      show({ ghosts: doomShow?.ghosts.filter((s) => s.id !== servant.id) ?? [] });
+      burst(at, 'smoke', 1.1);
+      burst(at, 'splash', 0.8);
+      await beat(1000);
+      if (!going()) return;
+    }
+    for (const cause of rest) {
+      show({ caption: `${cause.label}: doom +${cause.amount}` });
+      rise(cause.amount, middle());
+      await beat(1600);
+      if (!going()) return;
+    }
+    const servant = HORRORS[OLD_ONES[game.deep.foe].servant];
+    for (const hex of mythos.launchedAt.slice(0, 4)) {
+      show({ caption: `A ${servant.name.toLowerCase()} puts out from the ${OLD_ONES[game.deep.foe].shrine.name.toLowerCase()}.` });
+      view.focus(hex, 1.5);
+      await beat(800);
+      if (!going()) return;
+      burst(view.shipPoint(hex), 'ember', 1);
+      burst(view.shipPoint(hex), 'splash', 0.8);
+      await beat(1200);
+      if (!going()) return;
+    }
+
+    // Whatever else came of the year, such as despair, shows on the eye at last.
+    show({ doom: mythos.doom, caption: `Doom stands at ${mythos.doom} of ${DOOM_MAX}.` });
+    view.recenter();
+    await beat(1300);
+    if (going()) endDoom();
+  }
+
+  /** The storm passes and the report opens: at the end of the show, or at once when it is skipped. */
+  function endDoom() {
+    doomRun++;
+    hurry?.();
+    hurry = null;
+    if (!doomShow) return;
+    doomShow = null;
+    stormy = false;
+    view?.recenter();
+  }
+
+  /** Where an omen that touches no tile is felt: on the player's purse and hand, or on the doom eye. */
+  const OMEN_FALLOUT: Partial<Record<OmenId, 'purse'>> = { moon: 'purse', whispers: 'purse' };
 
   /** The new year is announced as it begins; after that the dock's glow says whose turn it is. */
   let yearShown = 0;
@@ -349,11 +596,48 @@
     );
   });
 
+  /**
+   * Plays an action. An action the engine refuses leaves the game as it was; if it was the Deep’s, the game cannot
+   * go on by itself and the player is asked what to do.
+   */
   function dispatch(action: Action) {
     const before = game;
-    game = applyAction(before, action);
+    let next: Game;
+    try {
+      next = applyAction(before, action);
+    } catch (error) {
+      console.error('The engine refused an action', action, error);
+      if (action.type === 'deep' || toAct(before) === DEEP) fault = 'The Deep could not make its move.';
+      else warn('That could not be done.');
+      return;
+    }
+    if (toAct(before) === ME) checkpoints = nextCheckpoints(checkpoints, before);
+    game = next;
     battle = game.battle;
     report = game.yearEnd;
+    try {
+      showAction(before, action);
+    } catch (error) {
+      console.error('Showing an action failed', action, error);
+    }
+    persist();
+  }
+
+  /** Writes the game down after each move; a finished game is cleared, so there is nothing to continue. */
+  function persist() {
+    if (!started) return;
+    if (game.result) {
+      clearSave();
+      saved = null;
+      return;
+    }
+    if (writeSave(game, checkpoints) || unsavedTold) return;
+    unsavedTold = true;
+    warn('This browser will not keep a save: the game is lost if the page closes.');
+  }
+
+  /** The news, flourishes and camera work for an action that has just been played. */
+  function showAction(before: Game, action: Action) {
     const news = describeChanges(before, action);
     if (action.type === 'deep') {
       if (news) notice = news;
@@ -465,7 +749,8 @@
     report = null;
     // At the very end the board is covered by the closing page, which has fanfare of its own.
     if (!done || game.result) return;
-    if (done.sealed.length > 0) later(300, () => burst(emblemOf(ME), 'gold', 0.8 + done.sealed.length * 0.2));
+    // Wards sealed in a year the Old One took its turn were cheered during the storm.
+    if (done.sealed.length > 0 && !done.mythos) later(300, () => burst(emblemOf(ME), 'gold', 0.8 + done.sealed.length * 0.2));
     if (done.mythos && done.mythos.doom > done.mythos.doomBefore) later(500, () => burst(emblemOf(DEEP), 'ember', 0.8));
     const dreads = (done.mythos?.dreads ?? []).map((come) => dreadsOf(game.deep.foe).find((d) => d.id === come.id)!);
     if (dreads.length > 0 && !done.mythos?.awoke) {
@@ -478,7 +763,7 @@
         const foe = game.deep.foe;
         const heart =
           game.ships.find((s) => s.horror === 'sleeper' || s.horror === 'galleon')?.hex ?? game.map.tiles.find((t) => t.terrain === 'atlantis')?.hex;
-        view.glide(view.focus(heart ?? game.map.tiles[0]!.hex), 900);
+        view.focus(heart ?? game.map.tiles[0]!.hex);
         cry(OLD_ONES[foe].waking.title, WAKING_LINE[foe], 'red');
       });
     }
@@ -518,7 +803,6 @@
           info.effect?.port && 'a new port',
           info.effect?.ship && 'a new ship',
           info.effect?.stun && 'horrors stunned',
-          info.keep && 'moored in play',
           info.ally && allied(by, info.kind) && 'ally bonus',
         ].filter(Boolean);
         const ashore = action.at ? ashoreNews(before, action.at) : '';
@@ -676,6 +960,11 @@
       return sail('card', able, tile.hex, pick === null ? [] : [pick], card);
     }
 
+    if (tool.kind === 'bombard') {
+      if (!includesHex(targets, tile.hex)) return warn('Your guns must aim at a glowing island.');
+      tool = null;
+      return dispatch({ type: 'bombard', at: tile.hex });
+    }
     const { kind } = tool;
     const to = tile.hex;
     const shipIds = reachable.filter((r) => sameHex(r.to, to)).map((r) => r.shipId);
@@ -701,10 +990,10 @@
     building = at;
   }
 
-  function build(ships: Fleet, troops: number, captains: number, keys: readonly string[]) {
+  function build(ships: Fleet, troops: number, captains: number, guns: boolean, keys: readonly string[]) {
     const at = building;
     building = null;
-    if (at) dispatch({ type: 'build', at, ships, troops, ...(captains > 0 ? { captains } : {}), exhaust: hexesOf(keys) });
+    if (at) dispatch({ type: 'build', at, ships, troops, ...(captains > 0 ? { captains } : {}), ...(guns ? { guns } : {}), exhaust: hexesOf(keys) });
   }
 
   /** What each hull costs the player, and why it cannot be built yet. */
@@ -826,7 +1115,7 @@
 
   /** A ship grabbed on the map sails with whatever token is up, or else as a plain move from where it is. */
   function grabShip(ship: Ship, e: PointerEvent) {
-    const current = tool && tool.kind !== 'card' && (!tool.from || sameHex(tool.from, ship.hex)) ? tool : null;
+    const current = tool?.kind === 'move' && (!tool.from || sameHex(tool.from, ship.hex)) ? tool : null;
     startDrag(e, current ?? { kind: 'move', from: ship.hex }, ship.id);
   }
 
@@ -920,7 +1209,7 @@
   const hasMoves = $derived(myTurn && (me.tokens.action > 0 || me.hand.some((c) => playable(c))));
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || !started || panel || picker || chooser || busy || game.standoff || viewing !== null) return;
+    if (e.key !== 'Escape' || !started || fault || panel || picker || chooser || busy || game.standoff || viewing !== null) return;
     drag = null;
     selected = null;
     putDown();
@@ -933,7 +1222,9 @@
 
   function begin(faction: FactionId, foe: OldOneId) {
     game = newGame(seed, faction, foe);
+    checkpoints = [];
     started = true;
+    persist();
     yearShown = 0;
     view?.recenter();
     // The story, and the wards it asks of the player, come first.
@@ -950,21 +1241,79 @@
     });
   }
 
+  /** Back to the start menu. A game left unfinished stays saved until another one begins, and can be continued. */
   function startNewGame() {
     seed = randomSeed();
     started = false;
     game = newGame(seed, 'lantern');
+    checkpoints = [];
+    saved = loadSave();
+    clearScreen();
+    view?.recenter();
+  }
+
+  /** Closes everything on screen, for a game that has just been swapped for another. */
+  function clearScreen() {
     chooser = null;
     selected = null;
     viewing = null;
     panel = null;
     picker = null;
+    building = null;
+    fault = null;
     endBattle();
+    endDoom();
     report = null;
     passages = [];
     yearShown = 0;
     putDown();
-    view.recenter();
+  }
+
+  /** Takes up a saved game. A year’s report that was never read is shown again; a battle is not replayed. */
+  function resume(save: Save) {
+    game = save.game;
+    checkpoints = save.checkpoints;
+    seed = game.map.seed;
+    clearScreen();
+    battle = null;
+    report = game.yearEnd;
+    started = true;
+    persist();
+    view?.recenter();
+  }
+
+  /** Undoes the last of the player’s turns, and whatever the Deep did after it. */
+  function goBack() {
+    const back = checkpoints.at(-1);
+    if (!back) return;
+    game = back;
+    checkpoints = checkpoints.slice(0, -1);
+    clearScreen();
+    battle = null;
+    persist();
+    later(100, () => view?.recenter());
+  }
+
+  /** Puts the game in a file, for safekeeping beyond this browser or to carry to another. */
+  function saveToFile() {
+    const text = encodeSave({ version: SAVE_VERSION, savedAt: Date.now(), game, checkpoints });
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `dusk-dominion-${FACTIONS[me.faction].name.toLowerCase().replace(/\W+/g, '-')}-year-${game.year}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function loadFromFile(file: File) {
+    const save = decodeSave(await file.text().catch(() => null));
+    if (save) resume(save);
+    else warn('That file is not a game this version can play.');
+  }
+
+  let fileInput = $state.raw<HTMLInputElement>();
+  function pickFile() {
+    fileInput?.click();
   }
 
   /*
@@ -1035,14 +1384,15 @@
   {/each}
 </div>
 <div class="vignette" class:on={tension !== null} aria-hidden="true"></div>
+<Storm bind:this={storm} active={stormy} />
 
 <header class="top" bind:clientHeight={topH}>
   <VictoryCounter
     bind:this={counter}
-    sealed={me.scored.length}
-    doom={game.deep.doom}
+    sealed={doomShow?.sealed ?? me.scored.length}
+    doom={doomShow?.doom ?? game.deep.doom}
     foe={game.deep.foe}
-    awake={game.deep.awake}
+    awake={game.deep.awake && !doomShow}
     dread={game.deep.dread}
     onclick={() => (panel = 'objectives')}
   />
@@ -1085,6 +1435,17 @@
         {#if buildHere}
           <button class="chip build" title="Build ships and troops here" onclick={() => openBuild(from)}>Build…</button>
         {/if}
+        {#if myShipsAt(from).length > 0 && bombardFrom(from).length > 0}
+          <button
+            class="chip"
+            class:on={tool.kind === 'bombard'}
+            aria-pressed={tool.kind === 'bombard'}
+            title="Every ship of yours on or next to the island fires on the Drowned, for an action token"
+            onclick={() => (tool = { kind: 'bombard', from })}
+          >
+            Bombard
+          </button>
+        {/if}
       {/if}
       <button class="chip cancel" onclick={() => { putDown(); selected = null; }} aria-label="Cancel">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
@@ -1092,9 +1453,6 @@
     </div>
   {/if}
 
-  {#if (me.fixtures ?? []).length > 0}
-    <Moorings cards={me.fixtures ?? []} />
-  {/if}
   {#if me.hand.length > 0}
     <Hand
       cards={me.hand}
@@ -1115,7 +1473,7 @@
       coins={me.coins}
       mana={me.mana}
       year={game.year}
-      armed={tool && tool.kind !== 'card' && !tool.from ? tool.kind : null}
+      armed={tool?.kind === 'move' && !tool.from ? 'move' : null}
       ready={myTurn}
       {hasMoves}
       onfaction={showSheet}
@@ -1151,6 +1509,20 @@
 
 <Banner {shout} />
 
+{#if doomShow}
+  <DoomDraw
+    omen={doomShow.omen}
+    foe={game.deep.foe}
+    deck={doomShow.deck}
+    stage={doomShow.stage}
+    ward={doomShow.ward}
+    outcome={doomShow.outcome}
+    caption={doomShow.caption}
+    onhurry={() => hurry?.()}
+    onskip={endDoom}
+  />
+{/if}
+
 {#if passages[0]}
   {#key passages[0].id}
     <Passage dread={passages[0]} onclose={nextPassage} />
@@ -1175,8 +1547,14 @@
     <button onclick={() => (panel = 'objectives')}>The wards</button>
     <button onclick={showSheet}>Faction sheet</button>
     <button onclick={() => (panel = 'tech')}>Technologies</button>
+    {#if checkpoints.length > 0}
+      <button onclick={goBack}>Go back a turn</button>
+    {/if}
+    <button onclick={saveToFile}>Save to a file</button>
+    <button onclick={pickFile}>Load a file</button>
     <button onclick={startNewGame}>New game</button>
   </div>
+  <p class="how">Your game is saved in this browser after every move, and waits on the start menu if you leave.</p>
   <p class="how">
     Tap one of your ships, then a glowing tile, to sail. Sail troops to islands to claim them, and they go ashore by
     themselves; ships leaving an island ask whether its troops come along. Once a year each island can be
@@ -1291,7 +1669,7 @@
   {/if}
 </Dialog>
 
-<Dialog open={report !== null && !battle} label="The end of the year" onclose={closeReport}>
+<Dialog open={reportOpen} label="The end of the year" onclose={closeReport}>
   {#if report}
     {@const tale = report.event}
     <YearReport
@@ -1313,16 +1691,17 @@
       maxShips={Math.max(0, roomAt(game, at))}
       hulls={hullOffer}
       troopRoom={(ships) => troopRoom(game, at, ships)}
-      costOf={(ships, troops, captains) => buildCost(me, ships, troops, captains)}
+      costOf={(ships, troops, captains, guns) => buildCost(me, ships, troops, captains, guns)}
+      battery={myStats.batteries ? { cost: BATTERY.cost, built: batteryAt(game, at) !== undefined } : null}
       captainsLeft={captainsLeft(game, ME)}
       captainCost={CAPTAIN_COST}
       perCoin={myStats.recruit}
       purse={me.coins}
       islands={myIsles}
       suggest={(cost) => suggest(cost, 'coin')}
-      problem={(ships, troops, captains, keys) =>
-        buildProblem(game, at, ships, troops, captains) ??
-        paymentProblem(game, ME, hexesOf(keys), buildCost(me, ships, troops, captains), 'coin')}
+      problem={(ships, troops, captains, guns, keys) =>
+        buildProblem(game, at, ships, troops, captains, guns) ??
+        paymentProblem(game, ME, hexesOf(keys), buildCost(me, ships, troops, captains, guns), 'coin')}
       onbuild={build}
     />
   {/if}
@@ -1363,14 +1742,43 @@
   <EndPage {game} me={ME} onplayagain={startNewGame} />
 {/if}
 
+<Dialog open={fault !== null} label="Something went wrong" onclose={() => (fault = null)}>
+  <h2 class="tech-title">The tide stalls</h2>
+  <p class="how">{fault} Your game was saved just before. Try again, or go back to the start of your last turn.</p>
+  <div class="menu-items">
+    <button onclick={() => (fault = null)}>Try again</button>
+    {#if checkpoints.length > 0}
+      <button onclick={goBack}>Go back a turn</button>
+    {/if}
+    <button onclick={saveToFile}>Save to a file</button>
+    <button onclick={startNewGame}>New game</button>
+  </div>
+</Dialog>
+
 {#if !started}
-  <StartMenu onstart={begin} />
+  <StartMenu onstart={begin} {saved} oncontinue={resume} onload={pickFile} />
 {/if}
+
+<input
+  class="file"
+  type="file"
+  accept="application/json,.json"
+  bind:this={fileInput}
+  onchange={(e) => {
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    input.value = '';
+    if (file) loadFromFile(file);
+  }}
+/>
 
 <!-- Above everything but dialogs, which the browser always puts on top. -->
 <canvas class="fx" bind:this={fxCanvas} aria-hidden="true"></canvas>
 
 <style>
+  .file {
+    display: none;
+  }
   .board {
     display: contents;
   }
