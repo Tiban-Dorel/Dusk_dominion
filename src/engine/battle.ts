@@ -29,6 +29,8 @@ export interface Unit {
   readonly captain?: boolean;
   /** Stunned before the battle, by a card: it rolls no dice in the first throw. */
   readonly stunned?: boolean;
+  /** A port's guns, with Harbour Batteries: drawn as the port. */
+  readonly battery?: boolean;
 }
 
 export interface Roll {
@@ -64,12 +66,14 @@ export interface Edge {
   readonly plunder: number;
   /** Enemy units stunned for the first throw, the toughest first: they roll no dice in it. */
   readonly stun: number;
+  /** Whether this side's hits go straight through shields and plating. */
+  readonly pierce: boolean;
 }
 
 /** The full record of a fight, so the screen can replay it throw by throw. */
 export interface Battle {
-  /** At sea between ships, or ashore between troops. */
-  readonly kind: 'sea' | 'land';
+  /** At sea between ships, ashore between troops, or ships firing on troops ashore that cannot answer. */
+  readonly kind: 'sea' | 'land' | 'bombard';
   readonly hex: Hex;
   readonly combatants: readonly Unit[];
   readonly throws: readonly Throw[];
@@ -81,7 +85,7 @@ export interface Battle {
   readonly stunned?: readonly number[];
 }
 
-export const NO_EDGE: Edge = { shields: 0, extraDice: 0, perShip: 0, sharpen: 0, plunder: 0, stun: 0 };
+export const NO_EDGE: Edge = { shields: 0, extraDice: 0, perShip: 0, sharpen: 0, plunder: 0, stun: 0, pierce: false };
 
 /**
  * Rolls until at most one side is left. Several sides can go down in the same throw. Each hit falls on a random enemy
@@ -133,11 +137,12 @@ export function fight(
       const enemies = afloat.filter((s) => s.owner !== owner && !sunk.includes(s.id));
       if (enemies.length === 0) return { shipId, owner, value, hit, blocked: false };
       const victim = enemies[rng.int(0, enemies.length - 1)]!;
-      if (plating.has(victim.id)) {
+      const pierce = edges[owner]?.pierce ?? false;
+      if (!pierce && plating.has(victim.id)) {
         plating.delete(victim.id);
         return { shipId, owner, value, hit, blocked: true, target: victim.id };
       }
-      const shield = shields.get(victim.owner) ?? 0;
+      const shield = pierce ? 0 : (shields.get(victim.owner) ?? 0);
       if (shield > 0) {
         shields.set(victim.owner, shield - 1);
         return { shipId, owner, value, hit, blocked: true, target: victim.id };

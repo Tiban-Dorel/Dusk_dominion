@@ -23,7 +23,7 @@ export const FACTIONS: Record<FactionId, Faction> = {
     name: 'The Lantern Fleet',
     motto: 'Follow no star you cannot steal.',
     story:
-      'Wreckers once, they lured ships onto the rocks with false lights. Then something in the deep began to answer the lamps. Now each captain sails with a captive wisp at the stern, and it always knows the way to gold.',
+      'Wreckers once, showing false lights to bring ships onto the rocks, until something under the sea answered the lamps. Every captain now sails with a wisp in a jar, and it always knows where the gold is.',
     tokens: { action: 3, fleet: 3 },
   },
   tithe: {
@@ -31,7 +31,7 @@ export const FACTIONS: Record<FactionId, Faction> = {
     name: 'The Red Tithe',
     motto: 'All debts float to the surface.',
     story:
-      'They were tax collectors for an empire that now lies under forty fathoms of water. Nobody told them to stop. Their red hulls still make the old rounds, ledgers open and grapnels ready, and the interest has been growing for three hundred years.',
+      'Tax collectors for an empire forty fathoms down, and nobody told them to stop. Their red hulls still make the rounds, ledgers open and grapnels ready.',
     tokens: { action: 3, fleet: 3 },
   },
   archive: {
@@ -39,7 +39,7 @@ export const FACTIONS: Record<FactionId, Faction> = {
     name: 'The Drowned Archive',
     motto: 'Nothing written is ever lost.',
     story:
-      'When the sea took the great library, the librarians stayed at their desks. They still keep the catalogue, three hundred feet down, and still send ships up for overdue books. Whatever you threw away, they have filed, and whatever they no longer need, they burn.',
+      'When the sea took the great library, the librarians stayed at their desks. They still send ships up after overdue books, and whatever you throw away, they have filed.',
     tokens: { action: 3, fleet: 3 },
   },
   leviathan: {
@@ -47,7 +47,7 @@ export const FACTIONS: Record<FactionId, Faction> = {
     name: 'The Brass Leviathans',
     motto: 'Iron ribs, brass hearts.',
     story:
-      'The shipwrights of Gallowmere build their hulls around the bones of the beasts they hunt, and plate them in brass from the drowned foundries. Their decks are crowded with marines, and their captains count their wealth in rivets.',
+      'The shipwrights of Gallowmere build their hulls round the bones of sea beasts and sheathe them in brass. Their decks are crowded with marines.',
     tokens: { action: 3, fleet: 3 },
   },
 };

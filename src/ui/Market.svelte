@@ -3,7 +3,6 @@
   import { flip } from 'svelte/animate';
   import { scale } from 'svelte/transition';
   import { CARDS, type CardKind } from '../engine/cards';
-  import { FACTIONS } from '../engine/factions';
   import { isTech, type Ware } from '../engine/game';
   import { FOOTING_NEEDED, LEVEL_NAMES, TECHS, type TechId } from '../engine/tech';
   import { drawCard, drawTech } from '../render/cards';
@@ -112,21 +111,16 @@
       {@const tech = TECHS[chosen.tech]}
       <h3>{tech.name}</h3>
       <p>{tech.text}</p>
-      <p class="suits">
-        A level {LEVEL_NAMES[tech.level]} technology of {FACTIONS[tech.faction].name}, known for good once bought: it never
-        goes into your deck.
-        {FOOTING_NEEDED[tech.level] > 0 ? 'Open to you through your footing in their ways.' : ''}
+      <p class="note">
+        A level {LEVEL_NAMES[tech.level]} technology, known for good once bought: it never goes into your deck.
+        {FOOTING_NEEDED[tech.level] > 0 ? 'Open to you through your footing in its faction.' : ''}
       </p>
     {:else}
       {@const info = CARDS[chosen.kind]}
       <h3>{info.name}</h3>
       <p>{info.text}</p>
-      {#if info.affinity || info.rare}
-        <p class="suits">
-          {info.rare ? 'Rare: only a few come to market each game.' : ''}
-          {info.affinity ? `In the way of ${FACTIONS[info.affinity].name}.` : ''}
-        </p>
-      {/if}
+      {#if info.flavor}<p class="flavor">{info.flavor}</p>{/if}
+      {#if info.rare}<p class="note">Rare: only a few come to market each game.</p>{/if}
     {/if}
     {#if cost > 0}
       <PayPicker currency="mana" {cost} purse={mana} {islands} chosen={keys} problem={why} ontoggle={toggle} />
@@ -146,10 +140,14 @@
 <button class="done" onclick={ondone}>Done buying</button>
 
 <style>
-  .suits {
+  .flavor {
+    font-size: 0.9rem;
+    font-style: italic;
+    opacity: 0.75;
+  }
+  .note {
     font-size: 0.9rem;
     opacity: 0.75;
-    font-style: italic;
   }
   h2,
   h3,
@@ -222,14 +220,13 @@
   .card.dear svg {
     filter: saturate(0.5) brightness(0.7);
   }
+  /* Under the card, so it never covers what the card says. */
   .cost {
-    position: absolute;
-    top: -6px;
-    right: -6px;
     display: grid;
     place-items: center;
     width: 26px;
     height: 26px;
+    margin: 4px auto 0;
     border: 2px solid #8a4f45;
     border-radius: 50%;
     background: #ffd77a;

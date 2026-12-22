@@ -27,25 +27,30 @@
   again once the market closes.
 </p>
 
-<ul>
-  {#each report.sealed as id (id)}
-    <li class="sealed">
-      <svg viewBox="0 0 48 48" aria-hidden="true">{@html WARD_ICON}</svg>
-      <span>Sealed <b>{OBJECTIVES[id].name}</b></span>
-    </li>
-  {:else}
-    <li>
-      <svg viewBox="0 0 48 48" aria-hidden="true">{@html WARD_ICON}</svg>
-      <span class="dim">No ward sealed</span>
-    </li>
-  {/each}
-  {#each report.broken as id (id)}
-    <li class="broken">
-      <svg viewBox="0 0 48 48" aria-hidden="true">{@html BROKEN_WARD_ICON}</svg>
-      <span><b>{OBJECTIVES[id].name}</b> ran out of time and broke</span>
-    </li>
-  {/each}
-</ul>
+<!-- In a year the Old One took its turn, the wards sealed were shown during the storm. -->
+{#if !mythos || report.broken.length > 0}
+  <ul>
+    {#if !mythos}
+      {#each report.sealed as id (id)}
+        <li class="sealed">
+          <svg viewBox="0 0 48 48" aria-hidden="true">{@html WARD_ICON}</svg>
+          <span>Sealed <b>{OBJECTIVES[id].name}</b></span>
+        </li>
+      {:else}
+        <li>
+          <svg viewBox="0 0 48 48" aria-hidden="true">{@html WARD_ICON}</svg>
+          <span class="dim">No ward sealed</span>
+        </li>
+      {/each}
+    {/if}
+    {#each report.broken as id (id)}
+      <li class="broken">
+        <svg viewBox="0 0 48 48" aria-hidden="true">{@html BROKEN_WARD_ICON}</svg>
+        <span><b>{OBJECTIVES[id].name}</b> ran out of time and broke</span>
+      </li>
+    {/each}
+  </ul>
+{/if}
 
 {#if mythos}
   {@const omen = OMENS[mythos.omen]}
@@ -211,6 +216,7 @@
     background: #ffc48a1a;
   }
   .mythos {
+    margin-top: 16px;
     background: #12261d;
     border: 1px solid #7be0a055;
   }

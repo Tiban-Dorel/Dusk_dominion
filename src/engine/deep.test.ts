@@ -115,6 +115,8 @@ describe('the Choir', () => {
     expect(game.ships.filter((s) => s.owner === DEEP)).toEqual([]);
     expect(game.yearEnd!.mythos!.causes.map((c) => c.amount)).toEqual([1, 1]);
     expect(doomOf(game)).toBe(2);
+    // The screen is told which ship sang, and where, though it is gone.
+    expect(game.yearEnd!.mythos!.rites).toEqual([expect.objectContaining({ horror: 'cultist', hex: temple })]);
   });
 });
 
@@ -187,6 +189,7 @@ describe('shrines', () => {
     const game = endYear(omen(shrined(withShips(start, [0, home(start)])), 'calm'));
     expect(game.ships.filter((s) => s.horror === 'cultist').map((s) => s.hex)).toEqual([island]);
     expect(game.yearEnd!.mythos!.launched).toBe(1);
+    expect(game.yearEnd!.mythos!.launchedAt).toEqual([island]);
   });
 });
 
@@ -220,9 +223,13 @@ describe('the Sleeper’s turn', () => {
     const after = (id: OmenId, game = start) => endYear(omen(game, id));
     const kraken = after('kraken');
     expect(kraken.ships.filter((s) => s.horror === 'kraken')).toHaveLength(1);
+    // The screen is told where each omen struck, and an omen that strikes no tile names none.
+    expect(kraken.yearEnd!.mythos!.omenAt).toEqual([kraken.ships.find((s) => s.horror === 'kraken')!.hex]);
+    expect(after('calm').yearEnd!.mythos!.omenAt).toEqual([]);
     expect(hexDistance(kraken.ships.find((s) => s.horror === 'kraken')!.hex, CENTER)).toBeLessThanOrEqual(1);
     const drowned = after('drowned');
     expect(drowned.garrisons).toEqual([expect.objectContaining({ owner: DEEP, count: 2 })]);
+    expect(drowned.yearEnd!.mythos!.omenAt).toEqual([drowned.garrisons[0]!.hex]);
     const bones = after('bones', { ...start, garrisons: [{ owner: DEEP, hex: tilesOf(start, 'jungle')[0]!, count: 2 }] });
     expect(bones.garrisons[0]!.count).toBe(3);
     const shrine = after('shrine');

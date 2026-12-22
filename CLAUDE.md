@@ -45,6 +45,9 @@ docs/         design plans for past features (plan-*.md); good background on int
   `stats.ts` (`statsOf`: faction + techs → numbers; always read stats through it).
 - Shared helpers: `hex.ts` (`sameHex`, `includesHex`, `uniqueHexes`, `hexKey`, distances), `map.ts` (`tileAt`,
   `terrainAt`, `isIslandAt`, `ISLANDS`). Use these instead of `map.tiles.find(...)` / `hexKey(a) === hexKey(b)`.
+- `save.ts` turns a `Game` into JSON and back (`encodeSave`/`decodeSave`, which validates and never throws). **Bump
+  `SAVE_VERSION`** whenever `Game`'s shape or rules change in a way an old save cannot survive: old saves are then set
+  aside instead of loaded. `save.test.ts` checks that a reloaded game plays on exactly as the original would.
 - `ai.ts` is a heuristic captain used by tests and the balance sim, not by the shipped UI.
 
 ## Render (`src/render`)
@@ -71,6 +74,10 @@ docs/         design plans for past features (plan-*.md); good background on int
 - `MapView.svelte` owns the camera (`camera.ts`, pure maths) and paints tiles into canvases via `render/raster.ts`
   (a whole-board image plus a sharper detail patch, `detail.ts`); ships, ports and badges are live SVG on top.
   App calls its exported methods (`focus`, `glide`, `shipPoint`, `screenOf`, `tileAt`) through `bind:this`.
+- Saving and crashes: `main.ts` mounts `Shell.svelte`, a `<svelte:boundary>` around App with a recovery page.
+  App autosaves to localStorage after every action (`storage.ts`, safe when storage is missing or full) and keeps a
+  checkpoint per player turn ("Go back a turn"). `dispatch` never throws: a refused action leaves the game as it was,
+  and a failed Deep move opens the fault dialog. The menu also saves to and loads from a JSON file.
 - `fx.ts`: module-level particle canvas (`burst`, `fly`, `buzz`), timed against `SAIL_MS` (800 ms, matches ShipSprite CSS).
 
 ## Conventions

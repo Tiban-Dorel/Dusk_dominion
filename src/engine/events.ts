@@ -36,24 +36,24 @@ export const TALES: Record<Terrain, Tale> = {
   sea: {
     blessing: {
       title: 'A Merchant Convoy',
-      text: 'A fat convoy of merchantmen strikes its colours without a shot, and pays well to sail on.',
+      text: 'Three fat merchantmen. One gun across the leader’s bows, and they pay to be let go.',
       effect: { type: 'coins', amount: 2 },
     },
     curse: {
       title: 'The Kraken',
-      text: 'The water boils, and grey arms as long as masts rise around your ship.',
+      text: 'The water boils alongside, and grey arms as thick as a mainmast come over the rail.',
       effect: { type: 'kraken', beat: 6 },
     },
   },
   shallows: {
     blessing: {
       title: 'Pearl Beds',
-      text: 'The divers come up laughing, with fists full of pearls.',
+      text: 'The divers come up laughing, fists full of pearls.',
       effect: { type: 'coins', amount: 2 },
     },
     curse: {
       title: 'Run Aground',
-      text: 'The tide goes out and leaves your ship sitting on a sandbar until spring.',
+      text: 'She takes the ground on a falling tide and sits on the bar until spring.',
       effect: { type: 'tokens', amount: -1 },
     },
   },
@@ -65,103 +65,103 @@ export const TALES: Record<Terrain, Tale> = {
     },
     curse: {
       title: 'Tangled Rudder',
-      text: 'The kelp has the rudder, and the divers who cut it free want paying.',
+      text: 'The weed has fouled the rudder, and the divers want double pay to cut it free.',
       effect: { type: 'coins', amount: -1 },
     },
   },
   beach: {
     blessing: {
       title: 'Buried Treasure',
-      text: 'An old map, a cross in the sand, and a chest that was worth the digging.',
+      text: 'An old chart, a cross on a sandy spit, and a chest worth the blisters.',
       effect: { type: 'coins', amount: 3 },
     },
     curse: {
       title: 'Marooned',
-      text: 'Half the crew stays ashore with the rum and the parrots, and takes its wages along.',
+      text: 'You maroon the ringleaders, as the articles allow, and their shares go ashore with them.',
       effect: { type: 'coins', amount: -2 },
     },
   },
   haunted: {
     blessing: {
       title: 'The Ghost Crew',
-      text: 'Drowned sailors climb aboard an empty hulk in the cove and swear themselves to your flag.',
+      text: 'Drowned sailors climb out of the cove, man an empty hulk, and run up your colours.',
       effect: { type: 'ship' },
     },
     curse: {
       title: 'Cursed Gold',
-      text: 'Gold from the cove, cold as the grave. Nobody will take it, and nobody can throw it away.',
+      text: 'Gold as cold as the grave. No chandler will take it, and it will not stay overboard.',
       effect: { type: 'card', kind: 'cursed' },
     },
   },
   jungle: {
     blessing: {
       title: 'Treasure in the Jungle',
-      text: 'Past the vines and the snakes, a stone idol with emerald eyes.',
+      text: 'Up the river, past the snakes, an idol with emeralds for eyes. It has no eyes now.',
       effect: { type: 'coins', amount: 2 },
     },
     curse: {
       title: 'Jungle Fever',
-      text: 'The fever takes the crew one by one. Next year the ship sails short-handed.',
+      text: 'The watering party brings back fever. Next year she sails short-handed.',
       effect: { type: 'tokens', amount: -1 },
     },
   },
   temple: {
     blessing: {
       title: 'The Oracle',
-      text: 'The priestess reads the foam and tells you where the wind will be.',
+      text: 'The old priestess reads the foam and tells you where the wind will be. She is right.',
       effect: { type: 'tokens', amount: 1 },
     },
     curse: {
       title: 'The Sea God’s Price',
-      text: 'The temple bells ring by themselves. The god wants an offering.',
+      text: 'The temple bells ring with no hand on the ropes, and the priests hold out the plate.',
       effect: { type: 'coins', amount: -2 },
     },
   },
   ruins: {
     blessing: {
       title: 'An Ancient Relic',
-      text: 'Under the fallen columns lies a scroll in a language only the sea remembers.',
+      text: 'Under a fallen column, an old pilot’s book full of soundings nobody else has taken.',
       effect: { type: 'draw', amount: 2 },
     },
     curse: {
       title: 'Sirens',
-      text: 'Singing drifts from the broken arches, and the crew forgets its orders.',
+      text: 'Singing from the broken arches, and for a whole watch the helmsman steers by it.',
       effect: { type: 'draw', amount: -1 },
     },
   },
   wreck: {
     blessing: {
       title: 'Salvage',
-      text: 'The wreck still holds dry powder, round shot, and gunners glad to be found.',
+      text: 'Dry powder in her magazine, and three gunners living in her stern cabin, glad to sign on.',
       effect: { type: 'card', kind: 'gunners' },
     },
     curse: {
       title: 'Wreckers',
-      text: 'The wreck was bait. Wreckers strip your hold and sell the cargo to the Choir.',
+      text: 'The wreck was a lure. Wreckers strip your hold in the night.',
       effect: { type: 'coins', amount: -1 },
     },
   },
   sunken: {
     blessing: {
       title: 'Treasure Under Glass',
-      text: 'Through the clear water you can see the island’s strongroom, its door open. Your divers bring up what the tide left.',
+      text: 'The drowned strongroom’s door hangs open, and the divers bring up what the tide left.',
       effect: { type: 'coins', amount: 2 },
     },
     curse: {
       title: 'The Bells Below',
-      text: 'All night the church bell of the drowned island rings under your keel. In the morning nobody will go aloft.',
+      text: 'The drowned church bell tolls under your keel all night. In the morning nobody will go aloft.',
       effect: { type: 'tokens', amount: -1 },
     },
   },
   atlantis: {
     blessing: {
       title: 'The Court’s Library',
-      text: 'A drowned librarian of Atlantis hands you a book through a window, and goes back to its work.',
+      text: 'A drowned librarian of Atlantis passes a book out through a window, without a word.',
       effect: { type: 'card', kind: 'astrolabe' },
     },
     curse: {
       title: 'The Court Takes Notice',
-      text: 'Pale faces watch from every window of the risen city, and your crew loses the will to fight.',
+      text: 'Pale faces watch from every window of the risen city, and your crew lose their nerve.',
       effect: { type: 'draw', amount: -1 },
     },
   },

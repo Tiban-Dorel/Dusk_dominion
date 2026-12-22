@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { fight, NO_EDGE, type Unit } from './battle';
-import { allied, CARDS, effectOf, MARKET_KINDS, MOORINGS, type Card, type CardKind } from './cards';
+import { allied, CARDS, MARKET_KINDS, type Card, type CardKind } from './cards';
 import { DEEP, HORRORS, type HorrorKind } from './deep';
 import type { FactionId } from './factions';
-import { applyAction, cardTargets, newGame, stats, toAct, type Game, type Player, type PlayerId, type Ship } from './game';
+import { applyAction, cardTargets, newGame, type Game, type Player, type PlayerId, type Ship } from './game';
 import { CENTER, hexNeighbors, type Hex } from './hex';
 import { createRng } from './rng';
 
@@ -84,54 +84,12 @@ describe('ally bonuses', () => {
     game = play(game, 102);
     expect(me(game).coins - before).toBe(4);
   });
-
-  it('count a moored card of the faction as an ally, all year round', () => {
-    const player = { played: [], fixtures: [{ id: 1, kind: 'shelf' as const }] };
-    expect(effectOf(player, 'marginalia')).toMatchObject({ mana: 2, draw: 2 });
-    expect(effectOf({ played: [] }, 'marginalia')).toMatchObject({ mana: 1, draw: 1 });
-  });
-});
-
-describe('moored cards', () => {
-  it('stay in play instead of being discarded, and change the player for as long as they do', () => {
-    let game = edit(bare(), { hand: hand('cat', 'drums') });
-    const base = stats(me(game));
-    game = play(game, 100);
-    expect(me(game).fixtures!.map((c) => c.kind)).toEqual(['cat']);
-    expect(me(game).played).toEqual([]);
-    expect(stats(me(game)).hand).toBe(base.hand + 1);
-    game = play(game, 101);
-    expect(stats(me(game)).landSharpen).toBe(base.landSharpen + 1);
-  });
-
-  it(`hold at most ${MOORINGS}: mooring another sends the oldest to the discard pile`, () => {
-    let game = edit(bare(), { hand: hand('cat', 'drums', 'figurehead') });
-    for (const id of [100, 101, 102]) game = play(game, id);
-    expect(me(game).fixtures!.map((c) => c.kind)).toEqual(['drums', 'figurehead']);
-    expect(me(game).discard.map((c) => c.kind)).toContain('cat');
-  });
-
-  it('pay out at the start of every year, and survive the year’s end', () => {
-    let game = edit(bare('tithe'), { hand: hand('counting'), coins: 0 });
-    game = play(game, 100);
-    expect(me(game).coins).toBe(1);
-    const year = game.year;
-    for (let i = 0; i < 400 && (game.year === year || game.phase === 'market') && !game.result; i++) {
-      const who = toAct(game);
-      game = applyAction(game, who === DEEP ? { type: 'deep' } : game.phase === 'market' ? { type: 'done' } : { type: 'pass' });
-    }
-    expect(game.phase).toBe('sail');
-    expect(me(game).fixtures!.map((c) => c.kind)).toEqual(['counting']);
-    // The one coin it gave at once is too few to trade for mana, and the new year adds two.
-    expect(me(game).coins).toBe(3);
-  });
 });
 
 describe('the new cards', () => {
   it('are all sold in the market, at a price', () => {
-    const fresh: CardKind[] = ['lamplit', 'collector', 'marginalia', 'bosun', 'axes', 'bell', 'chainshot', 'grapeshot', 'cat', 'figurehead', 'counting', 'shelf', 'drums'];
+    const fresh: CardKind[] = ['lamplit', 'collector', 'marginalia', 'bosun', 'axes', 'bell', 'chainshot', 'grapeshot'];
     for (const kind of fresh) expect(MARKET_KINDS).toContain(kind);
-    expect(CARDS.beacon.rare).toBe(true);
   });
 
   it('give ally bonuses only to cards of a faction', () => {

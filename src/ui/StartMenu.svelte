@@ -6,11 +6,17 @@
   import { STARTING_TECH, TECHS } from '../engine/tech';
   import { FACTION_ART } from '../render/factions';
   import { PLATE_VIEWBOX, drawPlate, type PlateKind } from '../render/plates';
+  import type { Save } from '../engine/save';
 
   interface Props {
     onstart: (faction: FactionId, foe: OldOneId) => void;
+    /** A game left unfinished in this browser, if there is one. */
+    saved?: Save | null;
+    oncontinue?: (save: Save) => void;
+    /** Asks for a saved game from a file. */
+    onload?: () => void;
   }
-  let { onstart }: Props = $props();
+  let { onstart, saved = null, oncontinue, onload }: Props = $props();
 
   /** Each Old One is shown by the plate of its greatest horror. */
   const FACE: Record<OldOneId, PlateKind> = { ommoth: 'sleeper', armada: 'galleon', atlantis: 'tidecaller' };
@@ -26,6 +32,15 @@
 <main>
   <h1>Dusk Dominion</h1>
 
+  {#if saved}
+    {@const player = saved.game.players[0]!}
+    <button class="start" onclick={() => oncontinue?.(saved)}>Continue</button>
+    <p class="saved">
+      {FACTIONS[player.faction].name} against {OLD_ONES[saved.game.deep.foe].name}, year <span class="num">{saved.game.year}</span>,
+      saved {new Date(saved.savedAt).toLocaleString()}. Setting sail below begins a new game in its place.
+    </p>
+  {/if}
+
   <div class="choices foes" role="radiogroup" aria-label="Choose the Old One">
     {#each OLD_ONE_IDS as id (id)}
       <button class="choice" class:on={foe === id} role="radio" aria-checked={foe === id} onclick={() => (foe = id)}>
@@ -39,7 +54,7 @@
   <p class="lead" aria-live="polite">{old.story}</p>
   <p class="lead">
     Seal <span class="num">{WIN_POINTS}</span> wards before doom reaches <span class="num">{DOOM_MAX}</span>. {old.howTo}
-    Choose who answers the call.
+    Choose your colours.
   </p>
 
   <div class="choices" role="radiogroup" aria-label="Choose your faction">
@@ -67,6 +82,9 @@
   </section>
 
   <button class="start" onclick={() => onstart(chosen, foe)}>Set sail</button>
+  {#if onload}
+    <button class="load" onclick={onload}>Load a saved file</button>
+  {/if}
 </main>
 
 <style>
@@ -179,6 +197,21 @@
     color: #f7e6d3;
     cursor: pointer;
     box-shadow: 0 0 22px #ffc48a50;
+  }
+  .saved {
+    max-width: 36rem;
+    margin: 0;
+    font-size: 0.9rem;
+    opacity: 0.8;
+  }
+  .load {
+    font: inherit;
+    padding: 6px 20px;
+    border-radius: 999px;
+    border: 1px solid #f7e6d360;
+    background: transparent;
+    color: #f7e6d3;
+    cursor: pointer;
   }
   @media (prefers-reduced-motion: reduce) {
     .choice {
